@@ -1,0 +1,19 @@
+name: Idea or request
+description: Suggest a feature, a new look, or a better way to do something
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the video you're making and where CapForge gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else (examples, links, screenshots)?

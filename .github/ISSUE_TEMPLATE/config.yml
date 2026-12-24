@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: User guide
+    url: https://github.com/Avi-40/capforge/blob/main/docs/USER_GUIDE.md
+    about: Step-by-step help for every screen
+  - name: Troubleshooting
+    url: https://github.com/Avi-40/capforge/blob/main/docs/TROUBLESHOOTING.md
+    about: Fixes for the most common problems

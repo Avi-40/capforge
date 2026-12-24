@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: System packages (luajit runs the fake-Resolve tests; Qt needs EGL/xkb to import)
+        run: sudo apt-get update && sudo apt-get install -y luajit ffmpeg libegl1 libxkbcommon0 libgl1
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Lint
+        run: python -m pyflakes capforge tests
+      - name: Tests
+        run: python -m pytest -q
+      - name: The window opens
+        run: |
+          python - <<'PY'
+          import os, tempfile
+          os.environ["XDG_DATA_HOME"] = tempfile.mkdtemp()
+          os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()
+          os.environ["CAPFORGE_RESOLVE_HOME"] = tempfile.mkdtemp()
+          from PySide6.QtWidgets import QApplication
+          from capforge.app import Window, QSS
+          app = QApplication([]); app.setStyleSheet(QSS)
+          w = Window(); w.go_step(2); w.go_settings(); w.go_step(0)
+          print("window OK")
+          PY

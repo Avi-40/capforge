@@ -1,0 +1,2 @@
+# Kept for people who prefer `pip install -r`. The real list is in pyproject.toml.
+-e .[local,english]

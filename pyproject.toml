@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "capforge"
+dynamic = ["version"]
+description = "AI captions for DaVinci Resolve (free edition included): transcribe, edit, and place animated captions or export subtitles."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+keywords = ["davinci-resolve", "captions", "subtitles", "whisper", "hinglish", "srt"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Multimedia :: Video",
+    "Environment :: X11 Applications :: Qt",
+]
+dependencies = [
+    "PySide6>=6.8",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+# Hinglish/Hindi/any-language Whisper models that run on your computer (CPU or NVIDIA GPU)
+local = ["faster-whisper>=1.0"]
+# CUDA runtime for the local engine on NVIDIA GPUs (Linux/Windows)
+gpu = ["faster-whisper>=1.0", "nvidia-cublas-cu12", "nvidia-cudnn-cu12>=9,<10"]
+# Parakeet: fast offline English (+ 24 European languages) on the CPU
+english = ["onnx-asr[cpu,hub]>=0.12"]
+all = ["capforge[local,english]"]
+dev = ["pytest>=8", "pyflakes>=3"]
+
+[project.scripts]
+capforge-transcribe = "capforge.cli:main"
+capforge-ass = "capforge.ass_export:main"
+
+[project.gui-scripts]
+capforge = "capforge.app:main"
+
+[project.urls]
+Homepage = "https://github.com/Avi-40/capforge"
+Issues = "https://github.com/Avi-40/capforge/issues"
+
+[tool.setuptools.dynamic]
+version = { attr = "capforge.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["capforge*"]
+
+[tool.setuptools.package-data]
+capforge = ["lua/*.lua", "assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

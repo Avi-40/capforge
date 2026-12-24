@@ -1,0 +1,47 @@
+name: Something doesn't work
+description: Report a bug or a confusing moment
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping! The more of this you fill in, the faster it gets fixed.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Screenshots help a lot.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: e.g. Ubuntu 24.04, CachyOS, macOS 15, Windows 11
+    validations:
+      required: true
+  - type: input
+    id: resolve
+    attributes:
+      label: DaVinci Resolve version and edition
+      placeholder: e.g. 21.2 free
+    validations:
+      required: true
+  - type: input
+    id: capforge
+    attributes:
+      label: CapForge version
+      description: Shown at the bottom of Settings.
+      placeholder: e.g. 1.2.0
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Speech engine (if it's about transcribing)
+      options: ["-", "Hinglish AI · GPU", "Hinglish AI · GPU max", "Groq · fast", "Groq · max accuracy", "Parakeet · offline"]
+  - type: textarea
+    id: log
+    attributes:
+      label: Messages or log lines
+      description: |
+        Error text from CapForge, or the last CAPFORGE lines from Resolve's log:
+        Linux `~/.local/share/DaVinciResolve/logs/ResolveDebug.txt`
+      render: text
