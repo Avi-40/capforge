@@ -137,9 +137,11 @@ def to_ass(rows: list[tuple[float, float, Caption]], style: Style, look: dict, s
     line_fade_ms = float(anim.get("line_fade", 0.0) or 0.0) * 1000
     grow = float(anim.get("grow", 0.0) or 0.0)
     up_op = float(hl.get("upcoming_opacity", 0.0))
-    dim = hl["mode"] == "karaoke" or (hl["mode"] == "keywords" and up_op > 0.01)
-    active = hl["mode"] == "active"
-    up_col = ass_color(hl.get("upcoming", "#999999"))
+    hmode = "active" if hl["mode"] == "off" and anim.get("preset") == "spoken" else hl["mode"]
+    dim = hmode == "karaoke" or (hmode == "keywords" and up_op > 0.01)
+    upcoming = hl.get("upcoming", "#999999")
+    # the colour the word being said lights up in, like motion.spec (None = this look doesn't do that)
+    spoken = ([c for c in hl["colors"] if c] or ["#ffe53b"]) if hmode in ("active", "karaoke") else None
 
     # layers under the text: shadow, then two glow passes (like the app's preview)
     under = []
@@ -230,7 +232,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         if fade_in or fade_out:
             line_tags += f"\\fad({fade_in},{fade_out})"
 
-        def body(layer_op: float, color_of, border_of, shadow: bool = False) -> str:
+        lit = spoken[i % len(spoken)] if spoken else None
+
+        def body(layer_op: float, color_of, border_of) -> str:
             parts = []
             for k, (w, col) in enumerate(zip(wl, cols)):
                 t0 = int(starts[k] * 1000) if k < len(starts) else 0
@@ -240,15 +244,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if by in ("word", "character") and not dim:
                     tag = f"\\1c{c1}\\3c{c3}\\alpha&HFF&\\t({t0},{t1},0.6,\\alpha{full})"
                 elif dim:  # upcoming words wait in grey (or dimmed), then take their colour when said
-                    up = c1 if shadow else up_col
-                    tag = (f"\\1c{up}\\3c{c3}\\alpha{ass_alpha(layer_op * up_op)}"
+                    tag = (f"\\1c{color_of(upcoming)}\\3c{c3}\\alpha{ass_alpha(layer_op * up_op)}"
                            f"\\t({t0},{t0 + 60},\\1c{c1}\\alpha{full})")
                 else:
                     tag = f"\\1c{c1}\\3c{c3}\\alpha{full}"
-                if active and col != base_col:  # the spoken word lights up, then goes back
-                    nxt = int(starts[k + 1] * 1000) if k + 1 < len(starts) else int(dur_ms)
-                    tag = (f"\\1c{ass_color(base_col)}\\3c{c3}\\alpha{full}\\t({t0},{t0 + 40},\\1c{c1})"
-                           f"\\t({nxt},{nxt + 40},\\1c{ass_color(base_col)})")
+                if lit and color_of(lit) != c1:  # the word being said lights up, then goes back
+                    tag += f"\\t({t0},{t0 + 40},\\1c{color_of(lit)}\\3c{border_of(lit)})"
+                    if k + 1 < len(starts):
+                        nxt = int(starts[k + 1] * 1000)
+                        tag += f"\\t({nxt},{nxt + 40},\\1c{c1}\\3c{c3})"
                 sep = "\\N" if k in breaks else (" " if k else "")
                 parts.append(f"{sep}{{{tag}}}{_escape(w['text'])}")
             return "".join(parts)
@@ -257,7 +261,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             lt = line_tags.replace(f"\\pos({cx:.1f},{y:.1f})", f"\\pos({cx + u['dx']:.1f},{y + u['dy']:.1f})")
             black = ass_color("#000000")
             txt = body(u["op"], (lambda col: black) if u["black"] else ass_color,
-                       (lambda col: black) if u["black"] else ass_color, shadow=u["black"])
+                       (lambda col: black) if u["black"] else ass_color)
             events.append(f"Dialogue: {li},{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,"
                           f"{{{lt}\\bord{u['bord']:.1f}\\blur{u['blur']:.1f}\\shad0}}{txt}")
         top = len(under)

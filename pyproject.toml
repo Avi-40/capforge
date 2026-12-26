@@ -44,6 +44,7 @@ capforge = "capforge.app:main"
 [project.urls]
 Homepage = "https://github.com/Avi-40/capforge"
 Issues = "https://github.com/Avi-40/capforge/issues"
+YouTube = "https://www.youtube.com/@Avi-Nori"
 
 [tool.setuptools.dynamic]
 version = { attr = "capforge.__version__" }

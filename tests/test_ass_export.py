@@ -108,3 +108,24 @@ def test_cli(tmp_path):
     assert ass_export.main([str(p), "--kit", "Long · Clean", "--size", "1920x1080", "-o", str(out)]) == 0
     text = out.read_text(encoding="utf-8")
     assert "PlayResX: 1920" in text and "Style: Cap,Inter," in text
+
+
+def test_spoken_word_lights_up_and_shadow_stays_black():
+    style = Style(words_per_caption=4)
+    rows = timed(group_words(WORDS[:3], style), style)
+    lines = _dialogues(to_ass(rows, style, store.BUILTIN_KITS["Long · Spoken Word"], (1920, 1080), "bottom"))
+    shadow, text = lines[0], lines[-1]
+    yellow, white = ass_color("#ffe53b"), ass_color("#ffffff")
+    # every word turns yellow when it's said, and back to white when the next one starts (the last one stays)
+    assert text.count(f"\\1c{yellow}") == 3 and f"\\t(400,440,\\1c{yellow}" in text
+    assert f"\\t(400,440,\\1c{white}" in text and f"\\t(1000,1040,\\1c{white}" in text
+    assert yellow not in shadow and white not in shadow and ass_color("#000000") in shadow
+
+
+def test_karaoke_waits_in_grey_then_lights_up():
+    style = Style(words_per_caption=4)
+    rows = timed(group_words(WORDS[:3], style), style)
+    look = {**store.BUILTIN_KITS["Long · Spoken Word"],
+            "highlight": {"mode": "karaoke", "colors": ["#00f0ff"], "upcoming": "#777777", "upcoming_opacity": 0.6}}
+    text = _dialogues(to_ass(rows, style, look, (1920, 1080), "bottom"))[-1]
+    assert text.count(f"\\1c{ass_color('#777777')}") == 3 and text.count(f"\\1c{ass_color('#00f0ff')}") == 3

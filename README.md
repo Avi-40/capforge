@@ -10,7 +10,8 @@ Transcribe your timeline, fix the words in a simple list, pick a look, and place
 own track. Or export a subtitle file that viewers can turn on and off.
 
 [Install](#install) · [First time in Resolve](#first-time-in-resolve) · [User guide](docs/USER_GUIDE.md) ·
-[Troubleshooting](docs/TROUBLESHOOTING.md) · [Contributing](CONTRIBUTING.md)
+[Troubleshooting](docs/TROUBLESHOOTING.md) · [Contributing](CONTRIBUTING.md) ·
+[YouTube: Avi](https://www.youtube.com/@Avi-Nori)
 
 <img src="docs/images/start.png" width="250" alt="Start screen"> <img src="docs/images/edit.png" width="250" alt="Edit screen"> <img src="docs/images/style-long.png" width="250" alt="Style screen">
 
@@ -153,6 +154,13 @@ capforge-transcribe short.mp4 --ass --kit "Big Stakes"         # or both steps i
 
 - Something not working? Start with [Troubleshooting](docs/TROUBLESHOOTING.md).
 - Found a bug or have an idea? [Open an issue](../../issues/new/choose).
+
+## Made by Avi
+
+<a href="https://www.youtube.com/@Avi-Nori"><img src="docs/images/avi-banner.jpg" alt="Avi on YouTube"></a>
+
+CapForge is made by **Avi**, a YouTube channel about tech, AI tools and useful software.
+If CapForge saves you time, come say hi: **[youtube.com/@Avi-Nori](https://www.youtube.com/@Avi-Nori)**
 
 ## Contributing
 

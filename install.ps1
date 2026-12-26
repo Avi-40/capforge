@@ -68,6 +68,7 @@ $shell = New-Object -ComObject WScript.Shell
 $lnk = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Programs")) "CapForge.lnk"))
 $lnk.TargetPath = $exe
 $lnk.WorkingDirectory = $Data
+$lnk.IconLocation = Join-Path $AppDir "capforge\assets\capforge.ico"
 $lnk.Description = "AI captions for DaVinci Resolve"
 $lnk.Save()
 
