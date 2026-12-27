@@ -2,19 +2,22 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QMainWindow, QPushButton, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from . import config, resolve_link as link
 from .store import Project
 from .ui.captions_page import CaptionsPage
 from .ui.settings_page import SettingsPage
 from .ui.style_page import StylePage
-from .ui.widgets import ACCENT, ACCENT_HI, OK, QSS, WARN, StepBar, hbox, label
+from .ui.widgets import ACCENT_HI, OK, QSS, WARN, StepBar, hbox, label
 
 INSTANCE = "capforge-single-instance"
+ICON = str(Path(__file__).parent / "assets" / "capforge.svg")
 
 
 class AppState:
@@ -46,8 +49,9 @@ class Window(QMainWindow):
         v.setSpacing(0)
 
         # header: logo · connection badge · pin · settings
-        logo = label(f'<span style="color:{ACCENT}">◆</span> Cap<span style="color:{ACCENT_HI}">Forge</span>',
-                     "logo")
+        mark = QLabel()
+        mark.setPixmap(QIcon(ICON).pixmap(QSize(26, 26), self.devicePixelRatioF()))
+        logo = label(f'Cap<span style="color:{ACCENT_HI}">Forge</span>', "logo")
         self.link = QPushButton("● Checking…")
         self.link.setObjectName("pill")
         self.link.setCursor(Qt.PointingHandCursor)
@@ -63,7 +67,7 @@ class Window(QMainWindow):
         self.gear.setCheckable(True)
         self.gear.setToolTip("Settings")
         self.gear.clicked.connect(lambda on: self.go_settings() if on else self.go_step(self._step))
-        v.addLayout(hbox(logo, None, self.link, self.pin, self.gear, spacing=4, margins=(16, 10, 10, 2)))
+        v.addLayout(hbox(mark, logo, None, self.link, self.pin, self.gear, spacing=4, margins=(16, 10, 10, 2)))
 
         self.steps = StepBar(STEPS)
         self.steps.picked.connect(self.go_step)
@@ -244,9 +248,7 @@ def main() -> int:
     server = QLocalServer()
     server.listen(INSTANCE)
     app.setStyleSheet(QSS)
-    from pathlib import Path
-    from PySide6.QtGui import QIcon
-    app.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "capforge.svg")))
+    app.setWindowIcon(QIcon(ICON))
     w = Window()
 
     def on_conn():
