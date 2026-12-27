@@ -360,7 +360,13 @@ local FONTS = {Montserrat = {Black = "/f/m.ttf"}, Bangers = {Regular = "/f/b.ttf
                Inter = {Bold = "/f/i.ttf"}}
 local FU = {FontManager = {
   GetFontList = function() return FONTS end,
-  AddFont = function(_, file) FONTS[file:match("([^/]+)%-") or "?"] = {[file:match("%-(.-)%.") or "?"] = file}; return true end,
+  AddFont = function(_, file)  -- "ComicNeue-BoldItalic.ttf" is Comic Neue, Bold Italic
+    local family, style = file:match("([^/]-)%-([^/%-]+)%.%a+$")
+    if not family then return false end
+    local words = function(w) return (w:gsub("(%l)(%u)", "%1 %2")) end
+    FONTS[words(family)] = {[words(style)] = file}
+    return true
+  end,
 }}
 function FU:OpenFile(path, mode)
   local h = io.open(path, mode == 2 and "w" or "r")
