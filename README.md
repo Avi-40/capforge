@@ -83,9 +83,7 @@ CapForge shows a **Get set up** card that ticks these off as you go:
 1. **Restart Resolve** once after installing, so it finds CapForge's script.
 2. **Connect:** in Resolve, click **Workspace → Scripts → CapForge 0 - Connect**. Do this once each time you
    start Resolve. The badge at the top of CapForge turns green: **● Connected**.
-3. **Add the caption template (one time only):** in Resolve open **Effects → Titles**, and drag **Text+** into
-   the Media Pool. Every caption is a copy of it.
-4. **Speech engine:** the on-computer engines work straight away. The **Groq** engines need a free key: get one
+3. **Speech engine:** the on-computer engines work straight away. The **Groq** engines need a free key: get one
    at [console.groq.com/keys](https://console.groq.com/keys) (no card needed) and paste it in **Settings**.
 
 ## Make captions

@@ -8,10 +8,13 @@
   key-word colours, ?/! lines, CAPS, glow, shadow, word-by-word fade-in, the line fade, position and nudge.
   Reads a word-level or normal `.srt` (`*word*` = ★ Emphasize). `capforge-transcribe --ass` writes one next to
   the `.srt`.
+- **No more dragging Text+ into the Media Pool**: CapForge adds its own caption title to the project the first time
+  you place captions.
 - **A new app icon**: a caption being forged on an anvil.
 
 ### Fixed
 
+- **Caption lengths** are right when the Text+ in the Media Pool has another frame rate than the timeline.
 - **`capforge-ass` with spoken-word looks**: the word being said lights up in the look's colour again, and the
   shadow stays black instead of turning white.
 - **Hinglish Local Max / Local on long files**: some stretches of a 5+ minute file came back with a run of words

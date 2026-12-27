@@ -153,10 +153,14 @@ end
 function Item:GetMediaPoolItem() return self.mpi end
 function Item:GetSourceStartTime() return self.src_time or 177 + 12.5 end  -- includes the start TC, like Resolve
 
-local function clip(name, typ, path)
-  return {GetName = function() return name end, GetUniqueId = function() return "mpi-" .. name end,
-          GetClipProperty = function() return {Type = typ, ["File Path"] = path or "", FPS = "60", ["Start TC"] = "00:02:57:00",
-                                               Resolution = "1920x1080"} end,
+local function clip(name, typ, path, fps)
+  return {fps = fps or 60, GetName = function() return name end, GetUniqueId = function() return "mpi-" .. name end,
+          GetClipProperty = function(_, key)
+            local all = {Type = typ, ["File Path"] = path or "", FPS = tostring(fps or 60),
+                         ["Start TC"] = "00:02:57:00", Resolution = "1920x1080"}
+            if key then return all[key] end
+            return all
+          end,
           ExportFrame = function(_, offset, opts)
             EXPORTS = EXPORTS or {}
             EXPORTS[#EXPORTS + 1] = {kind = "source", offset = offset, path = opts.filePath}
@@ -182,7 +186,7 @@ if scenario == "compound" or scenario == "unreadable" then
   if scenario == "compound" then c.mpi.GetTimeline = function() return inner end end
   tracks.audio[2] = {name = "Audio 2", items = {c}}
 end
-local has_template = scenario ~= "no_template"
+local has_template = scenario ~= "no_template" and scenario ~= "import_fails"
 if scenario == "grab" then
   local cap = Item.new(86500, 60, "WHATEVER CAR NOLAN")
   local tp = cap.comp:FindTool("Template")
@@ -306,18 +310,31 @@ function P:AddRenderJob() return "job-1" end
 function P:StartRendering(ids) render.started = ids[1]; return true end
 function P:DeleteRenderJob() return true end
 function P:GetRenderJobList() return {{JobId = "old", OutputFilename = "capforge_1.wav"}} end
-local inclusive = true
-local MP = {}
+local MP, imported, current = {}, false, "the user's bin"
+-- titles already in the media pool, per scenario; CapForge's own bin appears after ImportFolderFromFile
+local titles = {default = {clip("Text+", "Fusion Title")}, slow_template = {clip("Text+", "Fusion Title", nil, 24)},
+                other_title = {clip("My Text Look", "Fusion Title")}}
 function MP:GetRootFolder()
-  local sub = {GetClipList = function() return has_template and {clip("Text+", "Fusion Title")} or {} end,
-               GetSubFolderList = function() return {} end}
+  local found = has_template and {unpack(titles[scenario] or titles.default)} or {}
+  if imported then found[#found + 1] = clip("CapForge Caption", "Titre Fusion", nil, 120) end  -- a French Resolve
+  local sub = {GetClipList = function() return found end, GetSubFolderList = function() return {} end}
   return {GetClipList = function() return {clip("S01.mov", "Video + Audio")} end,
           GetSubFolderList = function() return {sub} end}
+end
+function MP:GetCurrentFolder() return current end
+function MP:SetCurrentFolder(f) current = f; return true end
+function MP:ImportFolderFromFile(path)
+  print("IMPORT", path, type(current))
+  if scenario == "import_fails" then return false end
+  imported = true
+  return true
 end
 function MP:AppendToTimeline(infos)
   local out = {}
   for _, i in ipairs(infos) do
-    local dur = i.endFrame - i.startFrame + (inclusive and 0 or 1) -- exclusive-style Resolve: forces calibration
+    -- like Resolve 21.2: whole title frames, turned into timeline frames (60 fps here). "inclusive": endFrame counts
+    local n = i.endFrame - i.startFrame + (scenario == "inclusive" and 1 or 0)
+    local dur = i.mediaType and n or math.floor(n * 60 / i.mediaPoolItem.fps + 1e-6)
     local it = Item.new(i.recordFrame, dur, i.mediaPoolItem:GetName())
     if i.mediaType then it.media_type, it.comp, it.mpi, it.left = i.mediaType, nil, i.mediaPoolItem, i.startFrame end
     local tr = tracks.video[i.trackIndex]
@@ -356,6 +373,8 @@ local env = {resolve = R, fusion = FU, fu = FU, bmd = {wait = wait, fileexists =
 setfenv(fn, env)
 local ok, err = pcall(fn)
 print("RESULT", ok, err)
+
+print("BIN", current)
 
 -- state summary: one JSON line per placed caption
 local function enc(v)

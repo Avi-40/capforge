@@ -60,7 +60,6 @@ DEFAULT_SETTINGS = {
     "glossary": [],
     "video": "short",          # short (9:16) or long (16:9): what the Start page is set up for
     "setup_hidden": False,     # the "Get set up" checklist was dismissed
-    "template_ok": False,      # Resolve reported the Text+ template is in the Media Pool
 }
 
 

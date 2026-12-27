@@ -36,7 +36,7 @@ def test_get_audio(tmp_path):
     nonce, res, lines = run(tmp_path, rl.build_script("get_audio", "abc123"))
     assert nonce == "abc123"
     assert res["fps"] == 60 and res["mark_in"] == 86520 and res["mark_out"] == 88080
-    assert res["timeline_id"] == "tl-1234-abcd" and res["template"] is True
+    assert res["timeline_id"] == "tl-1234-abcd"
     assert "job" not in res  # no Resolve render any more
     seg = res["segments"][0]  # starts 2 s before In: cut to In, 2 s further into the file
     assert seg["path"] == "/tmp/S01.mov" and seg["rec_start"] == 0 and seg["src_start"] == 14.5
@@ -113,7 +113,8 @@ def items_of(lines):
 def test_place(tmp_path):
     _, res, lines = run(tmp_path, rl.build_script("place", "p1", make_payload()))
     assert res["placed"] == 2 and res["failed"] == 0 and res["warnings"] == [], res
-    assert res["delta"] == 1  # fake Resolve treats endFrame as exclusive -> calibrated, then re-appended
+    assert res["delta"] == 0 and res["template"] == "Text+"  # a Text+ already in the pool is used as it is
+    assert not any(l.startswith("IMPORT") for l in lines)
     tracks = [l.split("\t") for l in lines if l.startswith("TRACK")]
     assert tracks[1][2] == "CapForge Captions" and tracks[1][3] == "2"
     start, dur, comp = items_of(lines)[0]
@@ -185,8 +186,38 @@ def test_place_scramble_and_focus(tmp_path):
 def test_place_without_data_or_template(tmp_path):
     _, res, _ = run(tmp_path, rl.build_script("place", "p3", None))
     assert "Nothing to place" in res["error"]
-    _, res, _ = run(tmp_path, rl.build_script("place", "p4", make_payload()), "no_template")
+    _, res, _ = run(tmp_path, rl.build_script("place", "p4", make_payload()), "import_fails")
     assert res["error"] == "TEMPLATE_MISSING"
+
+
+@pytest.mark.parametrize("scenario", ["no_template", "slow_template", "other_title"])
+def test_place_adds_its_own_title(tmp_path, scenario):
+    """No Text+ in the media pool, one too slow for the timeline (24 fps on 60), or some other title: CapForge
+    imports its own bin, whatever language Resolve is in, and leaves the user's bin selected."""
+    _, want, ref = run(tmp_path, rl.build_script("place", "p6", make_payload()))
+    _, res, lines = run(tmp_path, rl.build_script("place", "p6", make_payload()), scenario)
+    assert res["placed"] == want["placed"] == 2 and res["failed"] == 0 and res["warnings"] == [], res
+    assert (res["template"], res["template_fps"]) == ("CapForge Caption", 120)
+    assert [i[:2] for i in items_of(lines)] == [i[:2] for i in items_of(ref)]  # same places, same lengths
+    imports = [l.split("\t") for l in lines if l.startswith("IMPORT")]
+    assert [i[1:] for i in imports] == [[str(rl.BRIDGE_DIR / "capforge-caption.drb"), "table"]]  # into the root bin
+    assert "BIN\tthe user's bin" in lines
+
+
+def test_place_length_is_corrected(tmp_path):
+    """A Resolve that counts endFrame too: the first clip shows it, the rest are right straight away."""
+    _, _, ref = run(tmp_path, rl.build_script("place", "p7", make_payload()))
+    _, res, lines = run(tmp_path, rl.build_script("place", "p7", make_payload()), "inclusive")
+    assert res["delta"] == -1 and [i[:2] for i in items_of(lines)] == [i[:2] for i in items_of(ref)]
+
+
+def test_caption_title_is_shipped_and_installed():
+    import zipfile
+    rl.install_scripts()
+    with zipfile.ZipFile(rl.BRIDGE_DIR / "capforge-caption.drb") as z:
+        assert {"project.xml", "MediaPool/Master/MpFolder.xml"} <= set(z.namelist())
+        bin_xml = next(z.read(n).decode() for n in z.namelist() if "CapForge" in n)
+    assert "<Name>CapForge</Name>" in bin_xml and "<Name>CapForge Caption</Name>" in bin_xml
 
 
 def test_place_wrong_timeline(tmp_path):
@@ -404,7 +435,7 @@ def test_bridge_client_round_trip(tmp_path, monkeypatch):
     th.join()
     assert res["action"] == "place" and res["n"] > 70000
     assert not (tmp_path / "request.json").exists() and not (tmp_path / "response.json").exists()
-    with pytest.raises(rl.LinkError, match="One-time setup"):
+    with pytest.raises(rl.LinkError, match="couldn't add its caption title"):
         rl.check_result({"error": "TEMPLATE_MISSING"})
 
 

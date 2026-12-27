@@ -31,8 +31,6 @@ CapForge is a narrow window that sits next to Resolve. It stays on top of Resolv
 
 - **Connect to Resolve**: run *CapForge 0 - Connect* from Resolve's Workspace → Scripts menu, once each time
   you start Resolve.
-- **Add the caption template**: one time only, drag **Effects → Titles → Text+** into the Media Pool. Press
-  **I did it** (CapForge also notices when it works).
 - **Speech engine**: tells you if the chosen engine needs a Groq key or isn't installed.
 
 **What are you making?**

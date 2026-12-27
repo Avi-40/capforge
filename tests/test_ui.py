@@ -52,9 +52,8 @@ def test_picking_a_long_look_switches_to_long_video(win):
 def test_setup_checklist(win, monkeypatch):
     from capforge import config
     c = win.captions
-    assert not c.setup_card.isHidden()  # not connected, no template yet
+    assert not c.setup_card.isHidden()  # not connected
     win._show_connection("ok")
-    win.state.settings["template_ok"] = True
     monkeypatch.setattr("capforge.ui.captions_page.engine_installed", lambda e: True)
     monkeypatch.setattr(config, "read_groq_key", lambda: "")
     c.engine.setCurrentIndex(c.engine.findData("hinglish-local"))

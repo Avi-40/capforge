@@ -84,6 +84,14 @@ Template (Text+) → [Shake] → [Blur] → CF_Glow → CF_Grow → CF_Fade → 
 
 This single-Text+ technique follows [AutoSubs](https://github.com/tmoroney/auto-subs) (MIT).
 
+### The title every caption is copied from
+
+`AppendToTimeline` needs a media pool item, so `place` looks for a Text+ in the pool and otherwise imports
+`capforge/assets/capforge-caption.drb` (a bin with one Text+) with `MediaPool:ImportFolderFromFile`, which free
+Resolve allows. Measured in 21.2: `startFrame`/`endFrame` count the **title's** frames, and the clip gets
+`floor(endFrame × timeline fps / title fps)` frames. The shipped title runs at 120 fps so every length is possible.
+Don't trim the `.drb`'s XML by hand: a file with fields missing crashes Resolve.
+
 ## Hard constraints we've hit (free Resolve)
 
 Keep these in mind before changing the Lua side:

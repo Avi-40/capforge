@@ -9,10 +9,10 @@ HANDLERS.place = function()
     return report({error = "These captions were made for timeline \"" .. tostring(CF.data.timeline_name) ..
                    "\". Switch to it in Resolve and run this again."})
   end
-  local tmpl = find_template(p)
-  if not tmpl then return report({error = "TEMPLATE_MISSING"}) end
   local mp = p:GetMediaPool()
   local fps = fps_of(tl, p)
+  local tmpl = ensure_template(p, fps)
+  if not tmpl then return report({error = "TEMPLATE_MISSING"}) end
   local track = ensure_track(tl)
   if not track then return report({error = "Couldn't add a video track for the captions."}) end
   pcall(function() tl:SetTrackLock("video", track, false) end)
@@ -39,21 +39,23 @@ HANDLERS.place = function()
   end
   if #drop > 0 then tl:DeleteClips(drop, false) end
 
-  local warns, placed, failed, delta, diag, reused = {}, 0, 0, nil, nil, 0
+  local warns, placed, failed, delta, diag, reused = {}, 0, 0, 0, nil, 0
+  -- startFrame/endFrame count the title's own frames, not the timeline's (measured in Resolve 21.2: the clip gets
+  -- floor(endFrame * timeline fps / title fps) frames). Every clip's length is checked, and corrected once.
+  local tfps = template_fps(tmpl) or fps
+  local ratio = tfps / fps
   local function append(rec, dur)
-    local d = delta or 0
-    local items = mp:AppendToTimeline({{mediaPoolItem = tmpl, startFrame = 0, endFrame = dur - 1 + d,
-                                        trackIndex = track, recordFrame = rec}})
-    local item = list(items)[1]
-    if item and delta == nil then
-      local got = math.floor(item:GetDuration() + 0.5)
-      delta = dur - got
-      if got ~= dur then
-        tl:DeleteClips({item}, false)
-        items = mp:AppendToTimeline({{mediaPoolItem = tmpl, startFrame = 0, endFrame = dur - 1 + delta,
-                                      trackIndex = track, recordFrame = rec}})
-        item = list(items)[1]
-      end
+    local want = math.max(1, ratio < 1 and math.floor(dur * ratio) or math.ceil(dur * ratio - 1e-6))
+    local item
+    for try = 1, 2 do
+      item = list(mp:AppendToTimeline({{mediaPoolItem = tmpl, startFrame = 0, endFrame = want + delta,
+                                        trackIndex = track, recordFrame = rec}}))[1]
+      if not item or try == 2 then break end
+      local off = (dur - math.floor(item:GetDuration() + 0.5)) * ratio
+      local step = off < 0 and math.ceil(off) or math.floor(off)
+      if step == 0 then break end
+      delta = delta + step
+      tl:DeleteClips({item}, false)
     end
     return item
   end
@@ -110,6 +112,7 @@ HANDLERS.place = function()
     end
   end
   return report({action = "place", placed = placed, reused = reused, failed = failed, track = track, delta = delta,
+          template = tmpl:GetName(), template_fps = tfps,
           diag = diag,
           warnings = warn_list(warns), timeline_id = tl:GetUniqueId()})
 end

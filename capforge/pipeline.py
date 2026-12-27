@@ -87,7 +87,6 @@ def generate(settings: dict, style: Style, progress, cancel=lambda: False) -> Pr
     proj.doc = CaptionDoc(group_words(words, style))
     proj.doc.fixes = fixes
     proj.placed = False
-    proj.template_ok = info.get("template", True)
     proj.save()
     progress("Done", 1.0)
     return proj

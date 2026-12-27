@@ -221,23 +221,49 @@ local function walk(folder, fn)
   for _, sub in ipairs(list(folder:GetSubFolderList())) do walk(sub, fn) end
 end
 
-local function find_template(p)
-  local mp = p:GetMediaPool()
-  local best, best_rank
-  walk(mp:GetRootFolder(), function(folder)
+-- The media pool title every caption is a copy of. Returns the best one that is usable on a timeline at `fps`, and
+-- the best one of any kind (nil if there's none).
+-- A title runs at its own frame rate, and its length on the timeline can only be a whole number of ITS frames, so one
+-- slower than the timeline can't make every caption length.
+local function template_fps(clip)
+  local ok, v = pcall(function() return clip:GetClipProperty("FPS") end)
+  if ok and type(v) == "table" then v = v.FPS end
+  return ok and tonumber(v) or nil
+end
+
+local function find_template(p, fps)
+  local good, good_rank, any, any_rank
+  walk(p:GetMediaPool():GetRootFolder(), function(folder)
     for _, clip in ipairs(list(folder:GetClipList())) do
       local ok, props = pcall(function() return clip:GetClipProperty() end)
       local ctype = (ok and type(props) == "table" and tostring(props.Type or "")) or ""
-      if ctype:find("Fusion") or ctype:find("Title") or ctype:find("Generator") then
-        local name = clip:GetName()
+      local name = tostring(clip:GetName())
+      -- our own title goes by name alone: Resolve translates "Type" with its interface language
+      if name == TEMPLATE_NAMES[1] or ctype:find("Fusion") or ctype:find("Title") or ctype:find("Generator") then
         local rank
         for i, n in ipairs(TEMPLATE_NAMES) do if n == name then rank = i end end
+        if rank and (template_fps(clip) or fps) > fps - 0.01 and (not good_rank or rank < good_rank) then
+          good, good_rank = clip, rank
+        end
         if not rank and name:lower():find("text") then rank = #TEMPLATE_NAMES + 1 end
-        if rank and (not best_rank or rank < best_rank) then best, best_rank = clip, rank end
+        if rank and (not any_rank or rank < any_rank) then any, any_rank = clip, rank end
       end
     end
   end)
-  return best
+  return good, any
+end
+
+-- Finds the title, or adds CapForge's own: a "CapForge" bin with one Text+ in it (assets/capforge-caption.drb).
+local function ensure_template(p, fps)
+  local good, any = find_template(p, fps)
+  if good or not CF.template_bin then return good or any end
+  local mp = p:GetMediaPool()
+  local prev
+  pcall(function() prev = mp:GetCurrentFolder(); mp:SetCurrentFolder(mp:GetRootFolder()) end)
+  pcall(function() mp:ImportFolderFromFile(CF.template_bin) end)
+  if prev then pcall(function() mp:SetCurrentFolder(prev) end) end
+  good, any = find_template(p, fps)
+  return good or any
 end
 
 local function frames_to_tc(frame, fps)

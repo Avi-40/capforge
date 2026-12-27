@@ -39,9 +39,9 @@ That's not CapForge: it never uses Studio-only features. Close it and run Connec
 Check the In and Out marks (I and O keys) are around the part with talking, and that the audio track isn't
 muted.
 
-**"One-time setup: … drag Text+ into the Media Pool"**
-Open Resolve's **Effects** panel → **Titles**, find the Fusion title **Text+**, and drag it into the Media
-Pool (any bin). Keep it there.
+**"CapForge couldn't add its caption title to this project"**
+CapForge normally adds a small **CapForge** bin with one Text+ in it by itself. If your Resolve refuses it, open
+**Effects → Titles**, drag **Text+** into the Media Pool, and place the captions again. Once per project is enough.
 
 **The local engine is slow, or says it ran out of memory**
 Resolve and the AI share your graphics card. CapForge tries smaller settings and then the CPU by itself. For

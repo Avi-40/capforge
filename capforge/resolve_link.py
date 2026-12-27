@@ -13,6 +13,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -41,8 +42,13 @@ if os.environ.get("CAPFORGE_DEV"):  # development only: scratch timelines for ch
 BRIDGE_DIR = config.DATA / "bridge"
 OLD_FILES = ["CapForge.py", "CapForge Launcher.lua", "CapForge Probe.lua"]
 
-TEMPLATE_MSG = ("One-time setup: in Resolve open Effects → Titles, find the Fusion title \"Text+\" and drag it "
-                "into the Media Pool (any bin). CapForge uses it as the caption template.")
+# CapForge's own caption title: a media pool bin holding one Text+ (120 fps, so it fits any timeline). Connect
+# imports it into a project the first time captions are placed there.
+TEMPLATE_BIN = Path(__file__).parent / "assets" / "capforge-caption.drb"
+
+TEMPLATE_MSG = ("CapForge couldn't add its caption title to this project by itself. Do it by hand, once for this "
+                "project: in Resolve open Effects → Titles, drag \"Text+\" into the Media Pool, then place the captions "
+                "again.")
 
 
 class LinkError(RuntimeError):
@@ -79,7 +85,7 @@ def to_lua(v) -> str:
 def build_script(action: str, nonce: str, data: dict | None = None, extra: dict | None = None) -> str:
     # Data travels as one JSON string decoded in Lua: a huge table literal can overflow LuaJIT's
     # per-function constant limit with hundreds of animated captions.
-    cf = {"nonce": nonce}
+    cf = {"nonce": nonce, "template_bin": str(BRIDGE_DIR / TEMPLATE_BIN.name)}
     cf.update(extra or {})
     blob = json.dumps(data, ensure_ascii=True, separators=(",", ":"))
     level = 1
@@ -121,6 +127,7 @@ def install_scripts(step_scripts: bool = False) -> None:
         except OSError:
             pass
     BRIDGE_DIR.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(TEMPLATE_BIN, BRIDGE_DIR / TEMPLATE_BIN.name)  # next to the mailbox, where Resolve can read
     write_script("bridge", extra=bridge_extra())
     for action in STEP_ACTIONS:
         if step_scripts:

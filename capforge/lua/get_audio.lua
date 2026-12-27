@@ -75,7 +75,7 @@ HANDLERS.get_audio = function()
   local info = {
     action = "get_audio", project = p:GetName(), timeline = tl:GetName(), timeline_id = tl:GetUniqueId(),
     fps = fps, start_frame = tl:GetStartFrame(), mark_in = mi, mark_out = mo, has_marks = has_marks,
-    template = find_template(p) ~= nil, caption_track = find_track(tl),
+    caption_track = find_track(tl),
   }
   if not has_marks then
     info.error = "Set In and Out marks around the part to caption (I and O keys), then run this again."

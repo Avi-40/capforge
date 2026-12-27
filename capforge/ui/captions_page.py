@@ -170,16 +170,14 @@ class CaptionsPage(QWidget):
 
         # setup checklist
         self.chk_connect = CheckItem("Connect to Resolve")
-        self.chk_template = CheckItem("Add the caption template", "I did it")
-        self.chk_template.button.clicked.connect(lambda: self._set_template(True))
         self.chk_engine = CheckItem("Speech engine", "Open Settings")
         self.chk_engine.button.clicked.connect(self.open_settings.emit)
         hide = QPushButton("Hide")
         hide.setObjectName("link")
         hide.clicked.connect(lambda: (self.state.settings.__setitem__("setup_hidden", True),
                                       config.save_settings(self.state.settings), self.refresh_setup()))
-        self.setup_card = card(hbox(label("Get set up", "h2"), None, hide), self.chk_connect, self.chk_template,
-                               self.chk_engine, spacing=6)
+        self.setup_card = card(hbox(label("Get set up", "h2"), None, hide), self.chk_connect, self.chk_engine,
+                               spacing=6)
 
         # fine-tune options
         opts = QWidget()
@@ -277,11 +275,6 @@ class CaptionsPage(QWidget):
         self._update_summary()
         self.video_changed.emit(video)
 
-    def _set_template(self, ok: bool):
-        self.state.settings["template_ok"] = ok
-        config.save_settings(self.state.settings)
-        self.refresh_setup()
-
     def refresh_setup(self):
         """The "Get set up" checklist: shown until everything is ready (or hidden)."""
         s = self.state.settings
@@ -294,10 +287,6 @@ class CaptionsPage(QWidget):
         else:
             self.chk_connect.set_state(False, "Open Resolve, then run <b>Workspace → Scripts → CapForge 0 - "
                                               "Connect</b>. Do it once each time you start Resolve.")
-        self.chk_template.set_state(True if s.get("template_ok") else None,
-                                    "" if s.get("template_ok") else
-                                    "One time only: in Resolve open <b>Effects → Titles</b> and drag <b>Text+</b> "
-                                    "into the Media Pool. Every caption is a copy of it.")
         eng, lang = self.engine.currentData(), self.lang.currentData()
         if not engine_installed(eng):
             self.chk_engine.set_state(False, "This engine isn't installed yet. Pick a <b>Groq</b> engine (free key), "
@@ -309,7 +298,7 @@ class CaptionsPage(QWidget):
             self.chk_engine.set_state(False, "Parakeet only understands English. Pick another engine.")
         else:
             self.chk_engine.set_state(True, "")
-        ready = st == "ok" and s.get("template_ok") and self.chk_engine.button.isHidden()
+        ready = st == "ok" and self.chk_engine.button.isHidden()
         self.setup_card.setVisible(not ready and not s.get("setup_hidden"))
 
     def _update_summary(self):
@@ -515,10 +504,6 @@ class CaptionsPage(QWidget):
         self._busy(False)
         self.load_project(proj)
         self.open_editor()
-        if proj.mark_in >= 0:
-            self._set_template(bool(getattr(proj, "template_ok", True)))
-        if not getattr(proj, "template_ok", True):
-            self.status.emit(link.TEMPLATE_MSG)
         if proj.mark_in >= 0 and not self.state.settings.get("check_first", True):
             self.place()
 
