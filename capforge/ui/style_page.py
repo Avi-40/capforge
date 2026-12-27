@@ -5,21 +5,37 @@ import copy
 import json
 import math
 import random
+import struct
 from pathlib import Path
 
 from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QFont, QFontDatabase, QFontMetricsF, QIcon, QImage, QLinearGradient,
-                           QPainter, QPainterPath, QPen, QPixmap, QTransform)
+                           QPainter, QPainterPath, QPen, QPixmap, QRawFont, QTransform)
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFontComboBox,
                                QGridLayout, QHBoxLayout, QLineEdit, QMenu, QPlainTextEdit, QPushButton,
                                QScrollArea, QSizePolicy, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout,
                                QWidget)
 
-from .. import motion, store
+from .. import fonts, motion, store
 from .widgets import ColorButton, Segmented, SliderRow, card, hbox, label, row
 
 PREVIEW_FPS = 30
 PREVIEW_DUR = 75  # frames per loop
+
+
+LINE = 0.8  # Text+ draws a font's line (its hhea ascent + descent) this many times Size x frame width high
+
+
+def line_metrics(font: QFont) -> tuple[float, float]:
+    """(ascent, descent) of a font in ems, from the table Resolve goes by. With LINE they give the exact size
+    Resolve draws (measured there on seven fonts); Qt's own metrics come from another table for some fonts."""
+    raw = QRawFont.fromFont(font)
+    t = bytes(raw.fontTable("hhea"))
+    if len(t) >= 8 and raw.unitsPerEm():
+        up, down = struct.unpack(">hh", t[4:8])
+        if up - down > 0:
+            return up / raw.unitsPerEm(), -down / raw.unitsPerEm()
+    return 0.95, 0.25
 
 
 class Preview(QWidget):
@@ -27,12 +43,15 @@ class Preview(QWidget):
 
     def __init__(self, animate: bool = True):
         super().__init__()
+        fonts.load_for_qt()
         self.setMinimumHeight(190)
         self.look = motion.normalize_look(store.DEFAULT_LOOK)
         self.text = "This is the big one"
         self.aspect = "9:16"      # the frame drawn: 9:16 (a phone, shown as a band around the caption) or 16:9
         self.position = "bottom"  # Top / Middle / Bottom, like the Captions page
         self.loop = 0
+        self.zoom = 1.0        # line widths, shadow and glow are drawn for a ~360 px wide frame; a render scales them
+        self.wrap_lines = False  # break long lines in two like Resolve does (renders), or shrink them (preview)
         self._recipe = None
         self.clock = QElapsedTimer()
         self.clock.start()
@@ -90,6 +109,10 @@ class Preview(QWidget):
         if motion.needs_layers(self.look):
             return motion.recipe(" ".join(toks), words, PREVIEW_DUR, PREVIEW_FPS, self.look, index)
         sp = motion.spec(" ".join(toks), words, PREVIEW_DUR, PREVIEW_FPS, self.look, index)
+        return self.single_recipe(sp)
+
+    def single_recipe(self, sp: dict) -> dict:
+        """What draw() needs for a one-Text+ caption (see motion.spec)."""
         base = self.look["font"].get("color", "#ffffff")
         return {"text": sp["text"], "drift": sp["drift"], "blur": sp["blur"], "spec": sp, "fade": sp["fade"],
                 "layers": [{"name": "Text", "color": base, "decor": True, "spec": sp}]}
@@ -147,30 +170,43 @@ class Preview(QWidget):
         font_d = self.look["font"]
         font = QFont(font_d.get("family", "Montserrat"))
         font.setStyleName(font_d.get("style", "Black"))
-        font.setPixelSize(max(6, int(fr.width() * float(font_d.get("size", 0.075)) * 1.3)))
+        up, down = line_metrics(font)
+        per_size = LINE / (up + down)  # letter pixels per unit of Text+ Size x width
+        font.setPixelSize(max(6, round(fr.width() * float(font_d.get("size", 0.075)) * per_size)))
         text = rec["text"]
         fm = QFontMetricsF(font)
         track = float(font_d.get("tracking", 1.0))
-        adv = [fm.horizontalAdvance(c) * track for c in text]
+        gap = lambda: (track - 1.0) * font.pixelSize() / per_size  # noqa: E731 (Resolve adds it after every letter)
+        adv = [fm.horizontalAdvance(c) + gap() for c in text]
         width = sum(adv)
         acfg = self.look.get("advanced") or {}
         limit = fr.width() * (0.82 if fill else min(0.92, float(acfg.get("wrap") or 0.92)))
+        lines = [(0, len(text))]
+        if self.wrap_lines and width > limit and float(acfg.get("wrap") or 0) > 0:  # fill each line, like Resolve
+            lines, a, last = [], 0, None
+            for i in [i for i, c in enumerate(text) if c == " "] + [len(text)]:
+                if last is not None and sum(adv[a:i]) > limit:
+                    lines.append((a, last))
+                    a = last + 1
+                last = i
+            lines.append((a, len(text)))
+            width = max(sum(adv[a:b]) for a, b in lines)
         if width > limit or (fill and width > 0):
             font.setPixelSize(max(6, int(font.pixelSize() * limit / width)))
             fm = QFontMetricsF(font)
-            adv = [fm.horizontalAdvance(c) * track for c in text]
-            width = sum(adv)
-        x0 = fr.center().x() - width / 2 + float(acfg.get("x_offset", 0.0)) * fr.width()
+            adv = [fm.horizontalAdvance(c) + gap() for c in text]
+        x0 = fr.center().x() + float(acfg.get("x_offset", 0.0)) * fr.width()
         if fill:  # gallery thumbnails: always centred
             cy = fr.center().y()
         else:  # where Resolve puts Text+ Center: y measured up from the bottom of the frame
             cy = fr.bottom() - (store.POS_Y.get(self.position, 0.18) + float(font_d.get("y_offset", 0.0))) * fr.height()
         y0 = cy + fm.capHeight() / 2
+        z = self.zoom
         r = fr  # everything below is relative to the video frame
         shake = fx.get("shake", {})
         if fx_on and float(shake.get("motion", 0)) > 0:
             rnd = random.Random(int(f * (0.3 + float(shake.get("speed", 0.5)))))
-            amp = 6 * float(shake["motion"])
+            amp = 6 * z * float(shake["motion"])
             x0 += rnd.uniform(-amp, amp)
             y0 += rnd.uniform(-amp, amp)
         blur = motion.value_at(rec["blur"], f) if rec.get("blur") else 0.0
@@ -182,10 +218,24 @@ class Preview(QWidget):
         drift = rec.get("drift") or {}
         dsize = motion.value_at(drift["size"], f) if drift.get("size") else 1.0
         dtrack = 1.0
+        xs, ys = [0.0] * n, [0.0] * n  # left edge and baseline of every letter
+        up, down = up * font.pixelSize(), down * font.pixelSize()
+        pitch = (up + down) * float(font_d.get("line_spacing", 1.0))
+        for k, (a, b) in enumerate(lines):
+            x = x0 - sum(adv[a:b]) / 2
+            for i in range(a, b):
+                xs[i], ys[i] = x, y0 + (k - (len(lines) - 1) / 2) * pitch
+                x += adv[i]
+        em = font.pixelSize() / per_size  # Text+ Size as pixels: plate offsets are fractions of it
         canvas = QImage(p.device().width(), p.device().height(), QImage.Format_ARGB32_Premultiplied)
         canvas.fill(Qt.transparent)
         q = QPainter(canvas)
         q.setRenderHint(QPainter.Antialiasing)
+        tilt = float((rec.get("spec") or {}).get("tilt") or 0.0)
+        if tilt:
+            q.translate(x0, cy)
+            q.rotate(-tilt)
+            q.translate(-x0, -cy)
         for lay in rec["layers"]:
             s = motion.value_at(lay.get("start", 0.0), f) or 0.0
             e = motion.value_at(lay.get("end", 1.0), f)
@@ -209,20 +259,24 @@ class Preview(QWidget):
             spacing = state(0)["CharacterSpacing"]
             vis = [i for i in range(n) if s <= (i + 0.5) / n <= e]
             box = acfg.get("box") or {}
-            if box.get("on") and lay.get("decor") and vis:
-                self._draw_box(q, box, state, text, x0, y0, fm, adv, alpha)
+            shown = {k: [(pl["color"], *(motion.value_at(pl["keys"], f) if pl.get("keys") else pl["offset"]))
+                         for pl in (sp or {}).get(k) or []] for k in ("plates", "box_plates")}
+            boxed = bool(box.get("on") and lay.get("decor") and vis)
+            if boxed:
+                for col, px_, py_ in shown["box_plates"]:
+                    self._draw_box(q, {**box, "color": col, "opacity": 1.0}, state, text, xs, ys, up, down, adv, alpha,
+                                   lines, px_ * em, -py_ * em)
+                self._draw_box(q, box, state, text, xs, ys, up, down, adv, alpha, lines)
             if lay.get("bar") and vis:
-                bx = x0 + sum(adv[:vis[0]])
+                bx = xs[vis[0]]
                 bw = sum(adv[vis[0]:vis[-1] + 1])
                 q.setOpacity(alpha)
                 q.fillRect(QRectF(bx, y0 + fm.descent() * 0.6, bw, max(3.0, fm.height() * 0.12)), color)
             if float(lay.get("fill", 1.0)) <= 0:
                 continue
-            x = x0
             groups: dict[str, tuple] = {}  # colour -> (solid path, [(alpha, path)])
             for i, ch in enumerate(chars):
-                cx = x + adv[i] / 2
-                x += adv[i]
+                cx = xs[i] + adv[i] / 2
                 if i not in vis or ch == " ":
                     continue
                 st = state(i)
@@ -235,7 +289,7 @@ class Preview(QWidget):
                 t = QTransform()
                 ox, oy = st["CharacterOffset"]
                 t.translate(r.center().x() + (cx - r.center().x()) * spacing * dsize * dtrack + (ox + sx) * unit,
-                            y0 - (oy + sy) * unit)
+                            y0 + (ys[i] - y0) * dsize - (oy + sy) * unit)
                 t.rotate(-st["CharacterAngleZ"])
                 t.scale(st["CharacterSizeX"] * dsize,
                         st["CharacterSizeY"] * dsize * math.cos(math.radians(st["CharacterAngleX"])))
@@ -249,8 +303,14 @@ class Preview(QWidget):
                 else:
                     groups[col][1].append((a, t.map(path)))
             stroke = float(font_d.get("stroke", 0)) if lay.get("decor") else 0
-            pen = QPen(QColor(font_d.get("stroke_color", "#000000")), 1 + stroke * 10, Qt.SolidLine, Qt.RoundCap,
+            pen = QPen(QColor(font_d.get("stroke_color", "#000000")), stroke * 0.1 * em, Qt.SolidLine, Qt.RoundCap,
                        Qt.RoundJoin) if stroke > 0 else None
+            if not boxed:  # in Resolve the box covers them
+                for pcol, px_, py_ in shown["plates"]:
+                    for solid, fading in groups.values():
+                        for a, path in ([(1.0, solid)] if not solid.isEmpty() else []) + fading:
+                            q.setOpacity(alpha * a)
+                            q.fillPath(path.translated(px_ * em, -py_ * em), QColor(pcol))
             for col, (solid, fading) in groups.items():
                 for a, path in ([(1.0, solid)] if not solid.isEmpty() else []) + fading:
                     q.setOpacity(alpha * a)
@@ -261,9 +321,9 @@ class Preview(QWidget):
         self._composite(p, canvas, fx if fx_on else {}, blur)
 
     @staticmethod
-    def _draw_box(q: QPainter, box: dict, state, text: str, x0: float, y0: float, fm, advs, alpha):
-        """The background box: one round rect behind the line, or one per word (fading with its word)."""
-        size_px = fm.height()
+    def _draw_box(q: QPainter, box: dict, state, text: str, xs, ys, up, down, advs, alpha, lines, dx=0.0, dy=0.0):
+        """The background box: one round rect behind each line, or one per word (fading with its word)."""
+        size_px = up + down
         pad_x = float(box.get("pad_x", 0.25)) * size_px
         pad_y = float(box.get("pad_y", 0.15)) * size_px
         spans = []
@@ -274,14 +334,13 @@ class Preview(QWidget):
                 spans.append((a, b, max(0.0, min(1.0, state(a)["Opacity1"]))))
                 pos = b + 1
         else:
-            spans.append((0, len(text), 1.0))
+            spans += [(a, b, 1.0) for a, b in lines]
         rad = float(box.get("round", 0.3)) * size_px * 0.5
         for a, b, op in spans:
             if b <= a or op <= 0.01:
                 continue
-            left = x0 + sum(advs[:a])
-            rect = QRectF(left - pad_x, y0 - fm.ascent() - pad_y, sum(advs[a:b]) + 2 * pad_x,
-                          fm.ascent() + fm.descent() + 2 * pad_y)
+            rect = QRectF(xs[a] + dx - pad_x, ys[a] + dy - up - pad_y, sum(advs[a:b]) + 2 * pad_x,
+                          size_px + 2 * pad_y)
             q.setOpacity(alpha * op * float(box.get("opacity", 0.6)))
             pathb = QPainterPath()
             pathb.addRoundedRect(rect, rad, rad)
@@ -299,26 +358,26 @@ class Preview(QWidget):
     def _composite(self, p: QPainter, canvas: QImage, fx: dict, blur: float):
         sh = fx.get("shadow", {})
         if float(sh.get("strength", 0)) > 0:
-            soft = self._blurred(canvas, 1.5 + 6 * float(sh.get("blur", 0.5)))
+            soft = self._blurred(canvas, (1.5 + 6 * float(sh.get("blur", 0.5))) * self.zoom)
             shp = QPainter(soft)
             shp.setCompositionMode(QPainter.CompositionMode_SourceIn)
             shp.fillRect(soft.rect(), QColor(0, 0, 0))
             shp.end()
             ang = math.radians(float(sh.get("angle", 45)))
-            d = 1 + 10 * float(sh.get("distance", 0.2))
+            d = (1 + 10 * float(sh.get("distance", 0.2))) * self.zoom
             p.setOpacity(min(1.0, float(sh["strength"])))
             p.drawImage(QPointF(math.cos(ang) * d, math.sin(ang) * d), soft)
         glow = fx.get("glow", {})
         if float(glow.get("strength", 0)) > 0:
             g = float(glow["strength"])
-            rad = 0.5 + float(glow.get("radius", 0.5))
+            rad = (0.5 + float(glow.get("radius", 0.5))) * self.zoom
             p.setOpacity(min(1.0, 1.2 * g))
             p.drawImage(0, 0, self._blurred(canvas, 4 * rad))
             p.setOpacity(min(1.0, 0.8 * g))
             p.drawImage(0, 0, self._blurred(canvas, 10 * rad))
         p.setOpacity(1.0)
         if blur > 0.5:  # focus snap
-            p.drawImage(0, 0, self._blurred(canvas, 1 + blur / 3))
+            p.drawImage(0, 0, self._blurred(canvas, 1 + blur / 3 * self.zoom))
         else:
             p.drawImage(0, 0, canvas)
 
@@ -478,6 +537,20 @@ class StylePage(QWidget):
         self.stroke = SliderRow(0.0, 1.0, 0.25)
         self.stroke_color = ColorButton("#000000")
         self.y_offset = SliderRow(-0.3, 0.3, 0.0, 2)
+        self.tilt = SliderRow(-10.0, 10.0, 0.0, 1)
+        self.tilt.setToolTip("The whole line leans. Every other caption leans the other way")
+        self.plates_on = QCheckBox()
+        self.plates_on.setToolTip("Two hard copies of the letters behind them, like a comic page printed out of line")
+        self.plate_cols = [ColorButton(p["color"]) for p in motion.DEFAULT_PLATES]
+        self.plate_dist = SliderRow(0.0, 0.15, 0.06, 3)
+        self._plates = copy.deepcopy(motion.DEFAULT_PLATES)  # keeps each copy's direction; the slider scales them
+        self.flash_on = QCheckBox("Flash as they land")
+        self.flash_on.setToolTip("Key words swap to this colour for a blink (2 film frames), then back")
+        self.flash_color = ColorButton("#1ffffb")
+        for w in (self.tilt, self.plate_dist, self.flash_color, *self.plate_cols):
+            w.changed.connect(self._changed)
+        self.plates_on.toggled.connect(self._changed)
+        self.flash_on.toggled.connect(self._changed)
         self.hl_mode = Segmented([("off", "Off"), ("active", "Word"), ("karaoke", "Word + dim"),
                                   ("keywords", "Keywords")])
         self.hl_mode.setToolTip("Word: the word being said lights up\nWord + dim: also grey out words not said yet\n"
@@ -522,20 +595,28 @@ class StylePage(QWidget):
         punch.addWidget(self.punch_on)
         punch.addStretch(1)
         punch.addWidget(self.punch_color)
+        plates = QWidget()
+        plates.setLayout(hbox(self.plates_on, *self.plate_cols))
+        self.plate_row = QWidget()
+        self.plate_row.setLayout(row("Offset distance", self.plate_dist))
+        self.plate_row.layout().setContentsMargins(0, 0, 0, 0)
         return _scroll(
             label("FONT", "section"),
             card(row("Font", self.family), row("Weight", self.fstyle), row("Size", self.size),
                  label("Case"), self.caps, row("Letters", self.tracking, "spacing"),
                  row("Lines", self.line_spacing, "spacing")),
             label("COLOUR", "section"),
-            card(row("Colour", self.color), row("Outline", self.stroke), row("Outline colour", self.stroke_color)),
+            card(row("Colour", self.color), row("Outline", self.stroke), row("Outline colour", self.stroke_color),
+                 row("Colour offset", plates, "comic misprint"), self.plate_row),
             label("WORD HIGHLIGHT", "section"),
             card(label("Colour words as they're spoken", "muted", wrap=True), self.hl_mode,
                  row("Colours", colw, "one per caption, in turn"), row("Upcoming", self.upcoming),
                  row("Upcoming opacity", self.up_op), row("Brighten time", self.wipe, "seconds, grey → white"),
-                 label("Key words", "h2"), self.auto_keys, self.pair_keys, emph, punch),
+                 label("Key words", "h2"), self.auto_keys, self.pair_keys, emph, punch,
+                 hbox(self.flash_on, None, self.flash_color)),
             label("POSITION", "section"),
-            card(row("Nudge up/down", self.y_offset, "on top of Top/Middle/Bottom")),
+            card(row("Nudge up/down", self.y_offset, "on top of Top/Middle/Bottom"),
+                 row("Tilt", self.tilt, "degrees")),
             self._reset_btn("font", "Reset Text"))
 
     def _animation_page(self):
@@ -669,9 +750,13 @@ class StylePage(QWidget):
         self.box_word = QCheckBox("One box per word (appears with its word)")
         self.box_color = ColorButton("#000000")
         self.box_op = SliderRow(0.0, 1.0, 0.6)
-        self.box_px = SliderRow(0.0, 2.0, 0.25)
-        self.box_py = SliderRow(0.0, 2.0, 0.15)
+        self.box_px = SliderRow(-0.2, 2.0, 0.25)
+        self.box_py = SliderRow(-0.2, 2.0, 0.15)
         self.box_round = SliderRow(0.0, 1.0, 0.3)
+        self.box_drop = QCheckBox("Hard shadow")
+        self.box_drop.setToolTip("A solid copy of the box behind it, down and to the side, like a comic caption box")
+        self.box_drop_color = ColorButton("#070205")
+        self._box_plates = copy.deepcopy(motion.DEFAULT_BOX_PLATES)
         self.stroke_soft = SliderRow(0.0, 1.0, 0.0)
         self.shadow_color = ColorButton("#000000")
         self.fade_node = QCheckBox("Fade the line out on its own node (smooth, full length)")
@@ -689,10 +774,10 @@ class StylePage(QWidget):
                   self.in_angle, self.overshoot, self.box_op, self.box_px, self.box_py, self.box_round,
                   self.stroke_soft, self.glow_thr):
             w.changed.connect(self._changed)
-        for w in (self.box_color, self.shadow_color):
+        for w in (self.box_color, self.shadow_color, self.box_drop_color):
             w.changed.connect(self._changed)
         self.build.changed.connect(self._changed)
-        for c in (self.custom_in, self.box_on, self.box_word):
+        for c in (self.custom_in, self.box_on, self.box_word, self.box_drop):
             c.toggled.connect(self._changed)
         self._fusion_timer = QTimer(self)
         self._fusion_timer.setSingleShot(True)
@@ -731,7 +816,7 @@ class StylePage(QWidget):
             label("BOX", "section"),
             card(self.box_on, self.box_word, row("Colour", self.box_color), row("Opacity", self.box_op),
                  row("Padding sides", self.box_px), row("Padding top/bottom", self.box_py),
-                 row("Round corners", self.box_round)),
+                 row("Round corners", self.box_round), hbox(self.box_drop, None, self.box_drop_color)),
             label("FINE TUNING", "section"),
             card(row("Outline softness", self.stroke_soft), row("Shadow colour", self.shadow_color),
                  row("Glow threshold", self.glow_thr), self.fade_node),
@@ -948,6 +1033,7 @@ class StylePage(QWidget):
         self.look[part] = copy.deepcopy(kit[part])
         if part == "font":
             self.look["highlight"] = copy.deepcopy(kit["highlight"])
+            self.look["advanced"].update({k: copy.deepcopy(kit["advanced"][k]) for k in ("plates", "tilt", "flash")})
         self._to_widgets()
         self.look_changed.emit()
 
@@ -1049,6 +1135,21 @@ class StylePage(QWidget):
         self.box_px.set(bx.get("pad_x", 0.25))
         self.box_py.set(bx.get("pad_y", 0.15))
         self.box_round.set(bx.get("round", 0.3))
+        drop = motion.clean_plates(bx.get("plates"))
+        self.box_drop.setChecked(bool(drop))
+        self._box_plates = drop or copy.deepcopy(motion.DEFAULT_BOX_PLATES)
+        self.box_drop_color.set(self._box_plates[0]["color"])
+        plates = motion.clean_plates(ad.get("plates"))
+        self.plates_on.setChecked(bool(plates))
+        self._plates = plates or copy.deepcopy(motion.DEFAULT_PLATES)
+        for i, b in enumerate(self.plate_cols):
+            b.setVisible(i < len(self._plates))
+            if i < len(self._plates):
+                b.set(self._plates[i]["color"])
+        self.plate_dist.set(motion.plate_distance(self._plates))
+        self.tilt.set(ad.get("tilt", 0.0))
+        self.flash_on.setChecked(bool(ad.get("flash")))
+        self.flash_color.set(ad.get("flash") or "#1ffffb")
         self.stroke_soft.set(ad.get("stroke_softness", 0.0))
         self.shadow_color.set(ad.get("shadow_color", "#000000"))
         self.glow_thr.set(ad.get("glow_threshold", 0.0))
@@ -1084,6 +1185,17 @@ class StylePage(QWidget):
         box = bool((ad.get("box") or {}).get("on"))
         for w in (self.box_word, self.box_color, self.box_op, self.box_px, self.box_py, self.box_round):
             rules[w] = box
+        one = not motion.needs_layers(self.look)  # the layer stack draws none of these
+        offset = bool(ad.get("plates"))
+        rules[self.plates_on] = one and not box  # the box would cover them
+        for w in (*self.plate_cols, self.plate_dist):
+            rules[w] = one and not box and offset
+        self.plate_row.setVisible(offset)
+        rules[self.tilt] = one
+        rules[self.flash_on] = one and mode in ("keywords", "off")
+        rules[self.flash_color] = rules[self.flash_on] and bool(ad.get("flash"))
+        rules[self.box_drop] = one and box
+        rules[self.box_drop_color] = one and box and bool((ad.get("box") or {}).get("plates"))
         rules[self.lead] = by == "word" or dim
         rules[self.spread] = by == "line" or ad.get("build") == "layered"
         forced = a.get("preset") in motion.LAYER_ONLY
@@ -1103,6 +1215,11 @@ class StylePage(QWidget):
     def _changed(self, *_):
         if self._loading:
             return
+        for p, b in zip(self._plates, self.plate_cols):
+            p["color"] = b.color
+        if self.sender() is self.plate_dist:
+            motion.scale_plates(self._plates, self.plate_dist.value())
+        self._box_plates[0]["color"] = self.box_drop_color.color
         self.look = {
             "font": {"family": self.family.currentFont().family(), "style": self.fstyle.currentText(),
                      "size": self.size.value(), "tracking": self.tracking.value(),
@@ -1139,7 +1256,11 @@ class StylePage(QWidget):
                          "box": {"on": self.box_on.isChecked(), "per_word": self.box_word.isChecked(),
                                  "color": self.box_color.color, "opacity": self.box_op.value(),
                                  "pad_x": self.box_px.value(), "pad_y": self.box_py.value(),
-                                 "round": self.box_round.value()},
+                                 "round": self.box_round.value(),
+                                 "plates": copy.deepcopy(self._box_plates) if self.box_drop.isChecked() else []},
+                         "plates": copy.deepcopy(self._plates) if self.plates_on.isChecked() else [],
+                         "tilt": self.tilt.value(),
+                         "flash": self.flash_color.color if self.flash_on.isChecked() else "",
                          "stroke_softness": self.stroke_soft.value(), "shadow_color": self.shadow_color.color,
                          "glow_threshold": self.glow_thr.value(), "fade_node": self.fade_node.isChecked(),
                          "fusion": self.fusion.toPlainText()},

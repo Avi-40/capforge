@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import audio, config, resolve_link as link
+from . import audio, config, fonts, resolve_link as link
 from .captions import CaptionDoc, Style, apply_fixes, caption_text, group_words, timed
 from .engines import transcribe
 from .store import Project
@@ -114,7 +114,9 @@ def style_payload(proj: Project, look: dict) -> dict:
     from .motion import parse_overrides
     adv = look["advanced"]
     overrides, _errs = parse_overrides(adv.get("fusion", ""))
-    return {"font": look["font"], "effects": look["effects"], "position": proj.position,
+    font = look["font"]
+    return {"font": font, "font_file": fonts.for_resolve(font.get("family", ""), font.get("style", "")),
+            "effects": look["effects"], "position": proj.position,
             "y_offset": float(look["font"].get("y_offset", 0.0)),
             "motion_blur": float(look["animation"].get("motion_blur", 0.0)),
             "opacity": float(look["animation"].get("opacity", 1.0)),

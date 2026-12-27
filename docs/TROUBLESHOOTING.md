@@ -24,7 +24,7 @@ Resolve only looks for scripts when it starts. Quit Resolve completely and start
 missing, go to CapForge → Settings → Connect script → **Reinstall**, then restart Resolve.
 
 **The badge says "Reconnect"**
-CapForge was updated after you started Connect. Run **Workspace → Scripts → CapForge 0 - Connect** again.
+CapForge was updated after you started Connect, and this Connect is too old to update itself. Run **Workspace → Scripts → CapForge 0 - Connect** again.
 
 **The badge stays "Not connected" after I ran Connect**
 Wait a few seconds: CapForge checks every 6 seconds. If it doesn't change, run Connect again. Running it again
@@ -75,6 +75,12 @@ clips.
 **Resolve freezes when I select many caption clips at once**
 The Inspector loads every selected title. Close the Inspector before selecting many clips, or change the look
 in CapForge and press Update: that restyles them all at once.
+
+**Captions are on the timeline but nothing shows**
+
+Resolve can't see the caption's font. CapForge sets up the fonts of its looks by itself, so this should only happen
+with a font you picked that isn't installed on this computer, or in a project opened on another computer. Pick an
+installed font (or install it), then press **Update** in CapForge.
 
 **There's a "Custom Title" with the default font on my timeline**
 That's a plain Text+ clip, probably from dragging the template onto the timeline instead of the Media Pool.

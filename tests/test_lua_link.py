@@ -601,3 +601,89 @@ def test_inspect_a_placed_caption(tmp_path):
     res = json.loads((tmp_path / "response.json").read_text().split(" ", 1)[1])
     assert res["action"] == "inspect" and res["index"] == 5 and res["start"] == 86900, res
     assert "Template:TextPlus" in res["tools"] and res["comp_time"] == 0
+
+
+def comic(name="Comic Hit"):
+    from capforge import store
+    return copy.deepcopy(store.COMIC_KITS[name])
+
+
+def test_plates_and_tilt_reach_resolve(tmp_path):
+    _, res, lines = run(tmp_path, rl.build_script("place", "c1", make_payload(comic())))
+    assert res["warnings"] == [], res
+    t = items_of(lines)[0][2]["tools"]
+    tp = t["Template"]["vals"]
+    assert tp["Enabled5"] == 1 and tp["Enabled6"] == 1 and tp["ElementShape5"] == 0
+    assert tp["Offset5"] == [-0.06, -0.03] and abs(tp["Red5"] - 1) < 1e-6
+    assert abs(t["CF_Tilt"]["vals"]["Angle"]) == 3
+    assert "Opacity5" in t["Template"]["modifier"]["keys"]  # plates appear with their letters
+
+
+def test_box_padding_and_shadow_units(tmp_path):
+    look = comic("Caption Box")
+    look["font"].update(family="Bangers", style="Regular", size=0.1)
+    look["advanced"]["box"].update(pad_x=0.3, pad_y=0.1)
+    _, res, lines = run(tmp_path, rl.build_script("place", "c2", make_payload(look)))
+    assert res["warnings"] == [], res
+    tp = items_of(lines)[0][2]["tools"]["Template"]["vals"]
+    assert abs(tp["ExtendVertical4"] - 0.08) < 1e-6 and abs(tp["ExtendHorizontal4"] - (0.24 - 0.155)) < 1e-6
+    assert tp["Enabled7"] == 1 and abs(tp["Offset7"][0] + 0.009) < 1e-6  # a box moves in frame widths
+
+
+def test_word_colours_jump_instead_of_blending():
+    from pathlib import Path
+    lua = (Path(rl.__file__).parent / "lua" / "common.lua").read_text()
+    assert "Value = styled_text(at[f]), Flags = {StepIn = true}}" in lua
+
+
+def test_font_only_the_user_has_is_loaded(tmp_path):
+    payload = make_payload(comic("Neon Brush"))
+    payload["style"]["font_file"] = "/home/me/fonts/Knewave-Regular.ttf"
+    _, res, _ = run(tmp_path, rl.build_script("place", "c3", payload))
+    assert res["warnings"] == [], res
+    payload["style"]["font_file"] = None
+    _, res, _ = run(tmp_path, rl.build_script("place", "c4", payload))
+    assert any("Knewave" in w for w in res["warnings"]), res
+
+
+def test_connect_reloads_itself_after_an_update(tmp_path):
+    new = tmp_path / "new.lua"  # the "updated" Connect: same code, another build
+    new.write_text(rl.build_script("bridge", "b2", None, {"bridge_dir": str(tmp_path), "build": "NEW", "max_ticks": 3,
+                                                          "script": str(new)}))
+    old = tmp_path / "bridge.lua"
+    old.write_text(rl.build_script("bridge", "b1", None, {"bridge_dir": str(tmp_path), "build": "OLD", "max_ticks": 9,
+                                                          "script": str(new)}))
+    (tmp_path / "request.json").write_text(rl.encode_request("r1", "reload"))
+    out = subprocess.run(["luajit", str(RUNNER), str(old), "default"], capture_output=True, text=True, timeout=20)
+    assert out.stdout.startswith("RESULT\ttrue"), out.stdout[:300] + out.stderr
+    assert json.loads((tmp_path / "status.json").read_text())["state"] == "stopped"
+    owner = (tmp_path / "owner.txt").read_text().strip()
+    assert json.loads((tmp_path / "status.json").read_text())["token"] == owner
+
+
+def test_connect_says_so_when_it_cannot_reload(tmp_path):
+    s = tmp_path / "bridge.lua"
+    s.write_text(rl.build_script("bridge", "b1", None, {"bridge_dir": str(tmp_path), "build": "OLD", "max_ticks": 3,
+                                                        "script": str(tmp_path / "gone.lua")}))
+    (tmp_path / "request.json").write_text(rl.encode_request("r1", "reload"))
+    subprocess.run(["luajit", str(RUNNER), str(s), "default"], capture_output=True, text=True, timeout=20)
+    res = json.loads((tmp_path / "response.json").read_text().partition(" ")[2])
+    assert "action" not in res and "reload" in res["error"]
+
+
+def test_an_outdated_connect_is_reloaded_only_once(monkeypatch):
+    rl.BRIDGE_DIR.mkdir(parents=True)
+    (rl.BRIDGE_DIR / "status.json").write_text('{"state": "running"}')
+    monkeypatch.setattr(rl, "_reload_tried", None)
+    asked, live = [], {"build": "OLD"}
+
+    def call(action, *_):
+        asked.append(action)
+        if action == "reload":
+            live["build"] = rl.lua_build()
+            return {"action": "reload"}
+        return {"action": "ping", **live}
+    monkeypatch.setattr(rl, "_bridge_call", call)
+    assert rl.bridge_state() == "ok" and asked == ["ping", "reload", "ping"]
+    live["build"] = "OLD"
+    assert rl.bridge_state() == "outdated" and asked[3:] == ["ping"]  # tried already: ask the user

@@ -467,7 +467,8 @@ local function cls_keys(comp, cls, keys, warns)
       table.sort(frames)
     end
     local kf = {}
-    for i, f in ipairs(frames) do kf[f] = {i - 1, Value = styled_text(at[f])} end
+    -- StepIn on the key itself: without it Resolve blends one word's colour slowly into the next
+    for i, f in ipairs(frames) do kf[f] = {i - 1, Value = styled_text(at[f]), Flags = {StepIn = true}} end
     spl:SetKeyFrames(kf, true)
     prune(spl, kf)
     check_keys("word colours", spl, kf)
@@ -475,11 +476,16 @@ local function cls_keys(comp, cls, keys, warns)
   if not ok then warns.colours = "word colours: " .. tostring(err) end
 end
 
+-- A box's padding as Extend values. The look counts padding in line heights (0.8 of Size, as measured in Resolve);
+-- Extend is in units of Size, on top of a box that is already one line high and sticks out ~0.155 at each side.
+local function box_extend(box)
+  return (tonumber(box.pad_x) or 0.25) * 0.8 - 0.155, (tonumber(box.pad_y) or 0.15) * 0.8
+end
+
 -- Background box (Text+ shading element 4): behind the whole line, or behind each word.
 local function set_box(t, st, warns)
   local box = (st.advanced or {}).box or {}
   if not box.on then return false end
-  local size = tonumber((st.font or {}).size) or 0.08
   local br, bg, bb = rgb(box.color or "#000000")
   set(t, "Enabled4", 1, warns)
   set(t, "ElementShape4", 2, warns)
@@ -487,10 +493,85 @@ local function set_box(t, st, warns)
   set(t, "Red4", br, warns); set(t, "Green4", bg, warns); set(t, "Blue4", bb, warns)
   set(t, "Alpha4", 1.0, warns)
   set(t, "Opacity4", tonumber(box.opacity) or 0.6, warns)
-  set(t, "ExtendHorizontal4", (tonumber(box.pad_x) or 0.25) * size, warns)
-  set(t, "ExtendVertical4", (tonumber(box.pad_y) or 0.15) * size, warns)
+  local ex, ey = box_extend(box)
+  set(t, "ExtendHorizontal4", ex, warns)
+  set(t, "ExtendVertical4", ey, warns)
   set(t, "Round4", tonumber(box.round) or 0.3, warns)
   return true
+end
+
+-- Resolve only looks for fonts in the system folder (/usr/share/fonts on Linux); a caption in any other font comes
+-- out empty. Load the look's font from where CapForge found it.
+local FONT_OK = {}
+local function ensure_font(st, warns)
+  local font = st.font or {}
+  local family, style = font.family or "Montserrat", font.style or "Black"
+  if FONT_OK[family .. "/" .. style] then return end
+  pcall(function()
+    local fm = (fusion or fu or resolve:Fusion()).FontManager
+    local function known() local f = fm:GetFontList()[family]; return f and f[style] end
+    if not known() and st.font_file then fm:AddFont(st.font_file) end
+    if known() then
+      FONT_OK[family .. "/" .. style] = true
+    else
+      warns.font = "Resolve can't find the font " .. family .. " " .. style .. ", so captions in it may be invisible"
+    end
+  end)
+end
+
+-- Plates: hard copies of the letters (Text+ shading elements 5, 6) and of the box (7, 8), drawn behind them.
+-- Resolve only creates an element's controls once it's switched on, and drops values sent before that. Reading
+-- one back outside the comp lock makes it create them, so this runs before comp:Lock().
+local PLATE, BOX_PLATE = 5, 7
+local function arm_plates(t, S, st)
+  local box = (st.advanced or {}).box or {}
+  local want = {}
+  for i in ipairs(S.plates or {}) do want[PLATE + i - 1] = true end
+  if box.on then for i in ipairs(S.box_plates or {}) do want[BOX_PLATE + i - 1] = true end end
+  if next(want) and box.on then want[4] = true end
+  for n = 4, 8 do
+    if want[n] then
+      pcall(function() t:SetInput("Enabled" .. n, 1); t:GetInput("Red" .. n) end)
+    elseif n > 4 then  -- left on by an earlier look, when a clip is restyled in place
+      pcall(function() if t:GetInput("Enabled" .. n) == 1 then t:SetInput("Enabled" .. n, 0) end end)
+    end
+  end
+end
+
+local function set_plate(comp, t, n, P, warns)
+  local r, g, b = rgb(P.color)
+  set(t, "Red" .. n, r, warns); set(t, "Green" .. n, g, warns); set(t, "Blue" .. n, b, warns)
+  set(t, "Alpha" .. n, 1.0, warns)
+  set(t, "Opacity" .. n, 1.0, warns)
+  set(t, "Softness" .. n, 0, warns)
+  if P.keys then point_keys(comp, t, "Offset" .. n, P.keys, warns)
+  else set(t, "Offset" .. n, {P.offset[1], P.offset[2]}, warns) end
+end
+
+local function set_plates(comp, t, S, st, warns)
+  local box, size = (st.advanced or {}).box or {}, tonumber((st.font or {}).size) or 0.08
+  for i, P in ipairs(S.plates or {}) do
+    local n = PLATE + i - 1
+    set(t, "ElementShape" .. n, 0, warns)
+    set_plate(comp, t, n, P, warns)
+  end
+  if not box.on then return end
+  for i, P in ipairs(S.box_plates or {}) do
+    local n = BOX_PLATE + i - 1
+    set(t, "ElementShape" .. n, 2, warns)
+    set(t, "Level" .. n, box.per_word and 2 or 1, warns)
+    local ex, ey = box_extend(box)
+    set(t, "ExtendHorizontal" .. n, ex, warns)
+    set(t, "ExtendVertical" .. n, ey, warns)
+    set(t, "Round" .. n, tonumber(box.round) or 0.3, warns)
+    -- a box moves by fractions of the frame width, letters by fractions of Size x width
+    local off = {color = P.color, offset = {P.offset[1] * size, P.offset[2] * size}}
+    if P.keys then
+      off.keys = {}
+      for j, k in ipairs(P.keys) do off.keys[j] = {k[1], {k[2][1] * size, k[2][2] * size}} end
+    end
+    set_plate(comp, t, n, off, warns)
+  end
 end
 
 -- Line wrap (Resolve 20+ Text+ layout inputs); harmless where they don't exist.
@@ -646,7 +727,7 @@ local function remove_ours(comp)
   end
 end
 
--- effects chain: text -> Shake -> Blur -> Glow -> Grow -> Fade -> Stop-motion (returns the last tool).
+-- effects chain: text -> Tilt -> Shake -> Blur -> Glow -> Grow -> Fade -> Stop-motion (returns the last tool).
 -- Glow comes before Grow so the glow scales with the letters instead of staying the same size around them.
 local function effects_chain(comp, prev, R, st, warns)
   local fx = st.effects or {}
@@ -659,6 +740,12 @@ local function effects_chain(comp, prev, R, st, warns)
     t:ConnectInput("Input", prev)
     prev = t
     return t
+  end
+  if (tonumber(R.tilt) or 0) ~= 0 then
+    local tl = add("Transform", "Tilt")
+    local cx, cy = center_of(st)
+    set(tl, "Pivot", {cx, cy}, warns)
+    set(tl, "Angle", tonumber(R.tilt), warns)
   end
   local shake = fx.shake or {}
   if fx_on and (tonumber(shake.motion) or 0) > 0 then
@@ -744,6 +831,7 @@ local function build_single(comp, tp, S, st, warns)
   local text = S.text
   local L = {decor = true, fill = 1.0}
   setup_layer(comp, tp, text, L, st, warns, nil)  -- font, colours, outline, shadow, box, position, wrap
+  set_plates(comp, tp, S, st, warns)
   set(tp, "Start", 0, warns); set(tp, "End", 1, warns)
   tp:AddModifier("StyledText", "StyledTextFollower")
   local fol = tp.StyledText:GetConnectedOutput():GetTool()
@@ -796,6 +884,14 @@ local function build_single(comp, tp, S, st, warns)
       number_keys(comp, fol, "Opacity3", copy(num.Opacity1), F.ease, warns)
     end
     if box.on and box.per_word then number_keys(comp, fol, "Opacity4", copy(num.Opacity1), F.ease, warns) end
+    for i in ipairs(S.plates or {}) do
+      number_keys(comp, fol, "Opacity" .. (PLATE + i - 1), copy(num.Opacity1), F.ease, warns)
+    end
+    if box.on and box.per_word then
+      for i in ipairs(S.box_plates or {}) do
+        number_keys(comp, fol, "Opacity" .. (BOX_PLATE + i - 1), copy(num.Opacity1), F.ease, warns)
+      end
+    end
   end
   for ch, ks in pairs(pt) do point_keys(comp, fol, ch, copy(ks), warns) end
   return effects_chain(comp, tp, S, st, warns), fol
@@ -808,6 +904,8 @@ local function style_comp(comp, cap, st, fps, dur, warns)
     warns.template = "The caption template has no Text+/MediaOut. Use the built-in Text+ title."
     return
   end
+  ensure_font(st, warns)
+  arm_plates(tp, cap.spec or {}, st)
   comp:Lock()
   comp:StartUndo("CapForge caption")
   KEYCHECK = {}

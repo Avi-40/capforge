@@ -52,6 +52,9 @@ PRESETS: dict[str, tuple[str, str, str, dict]] = {
                {"by": "character", "dir_in": "up", "dir_out": "none", "delay": 2.0, "easing": "smooth"}),
     "bounce": ("Motion", "Bounce", "Letters pop up and bounce to rest.",
                {"by": "character", "dir_in": "up", "dir_out": "none", "delay": 1.0, "easing": "snappy"}),
+    "slam": ("Motion", "Comic Slam", "Small, too big, then right: three hard frames, no easing.",
+             {"by": "word", "dir_in": "none", "dir_out": "none", "delay": 0.0, "easing": "linear",
+              "speed": 2.4, "mode": "in", "motion_blur": 0.0}),
     "flip": ("Motion", "Card Flip", "Each letter flips over like a card.",
              {"by": "character", "dir_in": "none", "dir_out": "none", "delay": 1.5, "easing": "smooth"}),
     "neon": ("Light", "Neon Sign", "Letters buzz on one by one, glowing.",
@@ -60,6 +63,9 @@ PRESETS: dict[str, tuple[str, str, str, dict]] = {
                 {"by": "line", "dir_in": "none", "dir_out": "none", "easing": "linear"}),
     "glitch": ("Light", "Glitch", "Jittery broken letters snap clean.",
                {"by": "character", "dir_in": "none", "dir_out": "none", "delay": 0.5, "easing": "linear"}),
+    "jolt": ("Light", "Dimension Jolt", "Letters and colour plates tear apart, snap back, and slip once more.",
+             {"by": "line", "dir_in": "none", "dir_out": "none", "delay": 0.0, "easing": "linear",
+              "speed": 1.0, "mode": "in", "motion_blur": 0.0}),
     "pop": ("Captions", "Chunk Pop", "Each caption punches in, fast.",
             {"by": "line", "dir_in": "none", "dir_out": "none", "easing": "snappy", "speed": 1.6, "mode": "in"}),
     "focus": ("Captions", "Focus Snap", "Big and blurry, then sharp.",
@@ -162,6 +168,14 @@ def _env(kind: str, L: int, m: float, d: tuple[int, int]) -> tuple[dict, dict]:
         num["CharacterSizeX"] = num["CharacterSizeY"] = [(0, 0.0), (int(L * 0.55), 1.3), (int(L * 0.8), 0.92),
                                                           (L, 1.0)]
         num["Opacity1"] = [(0, 0.0), (max(1, L // 4), 1.0)]
+    elif kind == "slam":  # each pose is held, then cut to the next: squashed, too big, settled
+        t = max(1, int(round(L / 3)))
+        k = 1 + 0.2 * m
+        num["CharacterSizeX"] = [(0, 0.6), (t, 0.6), (t + 1, k), (2 * t, k), (2 * t + 1, 1.0)]
+        num["CharacterSizeY"] = [(0, 0.35), (t, 0.35), (t + 1, k), (2 * t, k), (2 * t + 1, 1.0)]
+        num["Opacity1"] = [(0, 0.0), (1, 1.0)]
+    elif kind == "jolt":  # the letters are there at once; jolt_keys() throws them (and the plates) about
+        num["Opacity1"] = [(0, 0.0), (1, 1.0)]
     elif kind == "flip":
         num["CharacterAngleX"] = [(0, 90.0), (L, 0.0)]
         num["Opacity1"] = [(0, 0.0), (max(1, L // 3), 1.0)]
@@ -441,7 +455,12 @@ DEFAULT_ADVANCED = {
     "custom_in": False,       # use my own word entrance (below) instead of the preset's
     "in_opacity": 0.0, "in_size": 1.0, "in_x": 0.0, "in_y": 0.0, "in_angle": 0.0, "overshoot": 0.0,
     "box": {"on": False, "color": "#000000", "opacity": 0.6, "pad_x": 0.25, "pad_y": 0.15, "round": 0.3,
-            "per_word": False},
+            "per_word": False, "plates": []},   # plates: hard copies of the box, like "plates" below (up to 2)
+    # Print effects, as on a badly registered comic page. A plate is a hard-edged copy of the letters behind them:
+    # {"color", "x", "y"}, moved by that fraction of the Text+ Size (+ = right / up). Up to 2.
+    "plates": [],
+    "tilt": 0.0,              # degrees the whole line leans; every other caption leans the other way
+    "flash": "",              # a key word swaps to this colour for 2 film frames just after it lands
     "stroke_softness": 0.0,   # 0..1, soft outline edge
     "shadow_color": "#000000",
     "glow_threshold": 0.0,    # 0 = everything glows; higher = only the brightest parts
@@ -546,6 +565,60 @@ def custom_env(adv: dict, L: int) -> tuple[dict, dict]:
     return num, pts
 
 
+MAX_PLATES = 2
+DEFAULT_PLATES = [{"color": "#ff2d8a", "x": -0.06, "y": -0.03}, {"color": "#1f6bff", "x": 0.06, "y": 0.027}]
+DEFAULT_BOX_PLATES = [{"color": "#070205", "x": -0.09, "y": -0.09}]
+FILM_FRAME = 1 / 24  # comic timing is counted in film frames, whatever the timeline's rate
+
+
+def _ticks(n: float, fps: float) -> int:
+    return max(1, int(round(n * FILM_FRAME * fps)))
+
+
+def clean_plates(plates) -> list[dict]:
+    """The usable plates of a look (it can be hand-written JSON): at most MAX_PLATES, numbers where needed."""
+    out = []
+    for p in plates if isinstance(plates, list) else []:
+        try:
+            out.append({"color": str(p["color"]), "x": float(p.get("x", 0.0)), "y": float(p.get("y", 0.0))})
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return out[:MAX_PLATES]
+
+
+def plate_distance(plates: list[dict]) -> float:
+    return max((math.hypot(p["x"], p["y"]) for p in plates), default=0.0)
+
+
+def scale_plates(plates: list[dict], distance: float) -> None:
+    """Move plates in or out along their own directions, so the furthest sits `distance` away."""
+    distance = max(0.001, distance)  # never quite 0: that would forget which way each one goes
+    now = plate_distance(plates)
+    if now <= 0:
+        for p, d in zip(plates, DEFAULT_PLATES):
+            p["x"], p["y"] = d["x"], d["y"]
+        now = plate_distance(plates)
+    for p in plates:
+        p["x"], p["y"] = round(p["x"] * distance / now, 5), round(p["y"] * distance / now, 5)
+
+
+def jolt_keys(home: tuple[float, float], amp: float, fps: float, dur: int, seed: int) -> list:
+    """Point keys that throw something off `home` in hard steps: a tear for 6 film frames at the start, then one
+    short slip about half a second later (if the caption is long enough)."""
+    rnd = random.Random(seed)
+    off = lambda k: (home[0] + rnd.uniform(-amp, amp) * k, home[1] + rnd.uniform(-amp, amp) * 0.35 * k)  # noqa: E731
+    steps = [(0, off(1.0)), (_ticks(2, fps), off(0.7)), (_ticks(4, fps), off(0.4)), (_ticks(6, fps), home)]
+    slip, back = _ticks(14, fps), _ticks(16, fps)
+    if back < dur - 2:
+        steps += [(slip, off(0.8)), (back, home)]
+    keys = []
+    for i, (f, v) in enumerate(steps):  # hold each step until the frame before the next
+        if i and f - 1 > steps[i - 1][0]:
+            keys.append((f - 1, steps[i - 1][1]))
+        keys.append((f, v))
+    return keys
+
+
 def _squeeze(keys: list, start: int, length: int) -> list:
     """The in-keys played backwards from `start`, fitted into `length` frames (an out animation)."""
     span = max(1, keys[-1][0])
@@ -645,6 +718,8 @@ def spec(text: str, words: list[dict], dur: int, fps: float, look: dict, index: 
         pts["CharacterOffset"] = base[:-1] + [(f, (0.0, amp * math.sin(2 * math.pi * (f - in_end) / per)))
                                              for f in range(in_end, dur, max(1, per // 4))]
 
+    if kind == "jolt" and want_in and not adv.get("custom_in"):
+        pts["CharacterOffset"] = jolt_keys((0.0, 0.0), 0.012 * m, fps, dur, 11 + index)
     # --- the exit: the whole line leaves together (Follower order switches to "all at once")
     fade_k = int(round(float(anim.get("line_fade", 0.0) or 0.0) * fps))
     fade_keys = None
@@ -700,13 +775,33 @@ def spec(text: str, words: list[dict], dur: int, fps: float, look: dict, index: 
             state = [active if i == j else (hl["upcoming"] if hmode == "karaoke" and i > j else cols[i])
                      for i in range(len(words))]
             color_keys.append([starts[j], runs(state)])
+    elif adv.get("flash") and colors:  # key words blink to the flash colour once they've landed
+        hot = [i for i, c in enumerate(cols) if c.lower() != base.lower()]
+        on, off = in_end + 1, in_end + 1 + _ticks(2, fps)
+        at = [reveal[i] if per_word else 0 for i in hot]
+        color_keys = [[0, runs(cols)]]
+        for f in sorted({a + d for a in at for d in (on, off)}):
+            now = {i for i, a in zip(hot, at) if a + on <= f < a + off}
+            color_keys.append([f, runs([adv["flash"] if i in now else c for i, c in enumerate(cols)])])
+
+    # --- print effects: plates behind the letters and the box, and the lean of the line
+    def plates(src, seed):
+        out = []
+        for i, p in enumerate(clean_plates(src)):
+            home = (p["x"], p["y"])
+            keys = jolt_keys(home, 0.45 * m, fps, dur, seed + i + 7 * index) if kind == "jolt" and want_in else None
+            out.append({"color": p["color"], "offset": list(home), "keys": _clean(keys) if keys else None})
+        return out
+
+    tilt = float(adv.get("tilt", 0.0) or 0.0) * (-1 if index % 2 else 1)
 
     return {
         "build": "single", "text": text, "order": order, "delay": delay, "delays": delays, "switch": switch,
         "fol": {"ease": anim.get("easing", "smooth"), "num": {k: _clean(v) for k, v in num.items()},
                 "pt": {k: _clean(v) for k, v in pts.items()}},
         "colors": colors, "color_keys": color_keys,
-        "drift": line_size(anim, end, fps), "fade": fade_keys,
+        "plates": plates(adv.get("plates"), 23), "box_plates": plates((adv.get("box") or {}).get("plates"), 41),
+        "tilt": tilt, "drift": line_size(anim, end, fps), "fade": fade_keys,
         "blur": _clean([(0, 18.0 * m), (L, 0.0)]) if kind == "focus" else None,
         "words": [{"text": w["text"], "i0": rng[i][0], "i1": rng[i][1], "start": starts[i]}
                   for i, w in enumerate(words)],

@@ -70,10 +70,11 @@ say "Installing CapForge${EXTRAS:+ with: $EXTRAS} (the first time takes a few mi
 say "Adding 'CapForge 0 - Connect' to Resolve's Workspace → Scripts menu"
 "$VENV/bin/python" -c "from capforge import resolve_link; resolve_link.install_scripts(); print('   ', resolve_link.SCRIPTS_DIR)"
 
-say "Commands in $BIN: capforge, capforge-transcribe, capforge-ass"
+say "Commands in $BIN: capforge, capforge-transcribe, capforge-ass, capforge-render"
 ln -sf "$VENV/bin/capforge" "$BIN/capforge"
 ln -sf "$VENV/bin/capforge-transcribe" "$BIN/capforge-transcribe"
 ln -sf "$VENV/bin/capforge-ass" "$BIN/capforge-ass"
+ln -sf "$VENV/bin/capforge-render" "$BIN/capforge-render"
 
 if [[ $OS == linux ]]; then
   mkdir -p "$HOME/.local/share/applications" "$HOME/.local/share/icons/hicolor/scalable/apps"

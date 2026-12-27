@@ -12,7 +12,7 @@ local DIR = CF.bridge_dir
 local REQ, RES, OWNER, STATUS = DIR .. "/request.json", DIR .. "/response.json", DIR .. "/owner.txt",
                                 DIR .. "/status.json"
 
-local function read_text(path)
+local function read_text(path, sep)
   local f = F:OpenFile(path, 1)  -- 1 = read (FILE_MODE_READ is nil in the sandbox)
   if not f then return nil end
   local parts = {}
@@ -22,7 +22,18 @@ local function read_text(path)
     line = f:ReadLine()
   end
   pcall(function() f:Close() end)
-  return table.concat(parts)
+  return table.concat(parts, sep)
+end
+
+-- After an update CapForge rewrites this script's file: returns the new version, ready to run in place of this one.
+local function newer_self()
+  if not CF.script then error("this Connect doesn't know its own file") end
+  local code = read_text(CF.script, "\n") or ""
+  if not code:find("local CF = ", 1, true) then error("can't read " .. CF.script) end
+  local f, err = (loadstring or load)(code, "=CapForge 0 - Connect.lua")
+  if not f then error(err) end
+  if setfenv then setfenv(f, getfenv(1)) end
+  return f
 end
 
 local function write_text(path, text)
@@ -40,6 +51,7 @@ local function start()
   if not (bmd and bmd.wait) then
     return deliver({error = "This Resolve has no bmd.wait, so Connect can't run. Keep using the numbered scripts."})
   end
+  for _, file in ipairs(CF.fonts or {}) do pcall(function() F.FontManager:AddFont(file) end) end
   local token = tostring(os.time()) .. "-" .. tostring({}):gsub("[^%w]", ""):sub(-8)
   local ok, err = pcall(function()
     write_text(OWNER, token)
@@ -51,7 +63,7 @@ local function start()
     return deliver({error = "Connect couldn't use its folder " .. DIR .. ": " .. tostring(err)})
   end
 
-  local last_id, ticks, quit = nil, 0, false
+  local last_id, ticks, quit, newer = CAPFORGE_ANSWERED, 0, false, nil
   while not quit do
     ticks = ticks + 1
     if CF.max_ticks and ticks > CF.max_ticks then break end
@@ -75,6 +87,10 @@ local function start()
               res = {action = "ping", token = token, build = CF.build}
             elseif req.action == "stop" then
               res, quit = {action = "stop"}, true
+            elseif req.action == "reload" then
+              local okn, f = pcall(newer_self)
+              if okn then res, quit, newer = {action = "reload"}, true, f
+              else res = {error = "Connect couldn't reload: " .. tostring(f)} end
             else
               res = call_handler(req.action, req.data)
             end
@@ -84,7 +100,11 @@ local function start()
         end
       end
     end
-    bmd.wait(0.15)
+    if not quit then bmd.wait(0.15) end
+  end
+  if newer then
+    CAPFORGE_ANSWERED = last_id  -- a global both share: this request is still in the mailbox, don't answer it twice
+    return newer
   end
   pcall(function()
     if read_text(OWNER) == token then
@@ -93,4 +113,5 @@ local function start()
   end)
 end
 
-start()
+local newer = start()
+if newer then return newer() end

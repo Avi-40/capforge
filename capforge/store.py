@@ -96,8 +96,8 @@ LONG_KITS = {
         font={**_LONG_CLEAN_FONT, "stroke": 0.0, "size": 0.04},
         animation={**_LINE_FADE, "mode": "in", "speed": 2.0},
         effects={"shadow": {"strength": 0.0}},
-        advanced={"wrap": 0.8, "box": {"on": True, "color": "#000000", "opacity": 0.65, "pad_x": 0.3,
-                                       "pad_y": 0.2, "round": 0.15, "per_word": False}},
+        advanced={"wrap": 0.8, "box": {"on": True, "color": "#000000", "opacity": 0.65, "pad_x": 0.21,
+                                       "pad_y": 0.01, "round": 0.15, "per_word": False}},
         format={"video": "long", "words": 8, "position": "bottom"}),
     # Clean subtitles where the word being said lights up yellow: easy to follow fast talking.
     "Long · Spoken Word": _kit(
@@ -108,6 +108,79 @@ LONG_KITS = {
         format={"video": "long", "words": 6, "position": "bottom"}),
 }
 BUILTIN_KITS.update(LONG_KITS)
+
+
+# ---- comic looks: lettering measured from animated comic-book films. Flat fills, hard-edged colour plates instead
+# of blur, words that cut in at full size, no soft fades. Fonts (all free, Google Fonts): Bangers, Permanent Marker,
+# Comic Neue, Knewave, Bowlby One. Plate offsets are fractions of the Text+ Size.
+_NO_SHADOW = {"shadow": {"strength": 0.0}}
+_HIT_LINE = {**PRESETS["slam"][3], "preset": "slam", "by": "line"}
+
+
+def _comic_hit(size: float, **kw) -> dict:
+    """A sound word: pale yellow, pink and blue plates, key words blink cyan as they land."""
+    adv = {"plates": [{"color": "#ff2d8a", "x": -0.06, "y": -0.03}, {"color": "#1f6bff", "x": 0.06, "y": 0.027}],
+           "tilt": 3.0, "wrap": 0.9, "flash": "#1ffffb", **kw.pop("advanced", {})}
+    return _kit(font={"family": "Bangers", "style": "Regular", "size": size, "caps": True, "color": "#fbee8c",
+                      "stroke": 0.5, "stroke_color": "#150d18"},
+                animation={**PRESETS["slam"][3], "preset": "slam"},
+                highlight={"mode": "keywords", "colors": ["#ff5a36", "#ff5a36", "#ff5a36"], "upcoming_opacity": 0.0,
+                           "pair_keywords": False},
+                effects=_NO_SHADOW, advanced=adv, **kw)
+
+
+def _caption_box(size: float, **kw) -> dict:
+    """The narrator's box: ink on yellow with a solid black drop, straight in and straight out."""
+    return _kit(font={"family": "Comic Neue", "style": "Bold Italic", "size": size, "caps": True, "color": "#120a12",
+                      "stroke": 0.0},
+                animation={**PRESETS["type"][3], "preset": "type", "by": "line"}, effects=_NO_SHADOW,
+                advanced={"wrap": 0.8, "box": {"on": True, "color": "#fbf022", "opacity": 1.0, "pad_x": 0.3,
+                                               "pad_y": 0.06, "round": 0.0, "per_word": False,
+                                               "plates": [{"color": "#070205", "x": -0.09, "y": -0.09}]}}, **kw)
+
+
+COMIC_KITS = {
+    "Comic Hit": _comic_hit(0.135),
+    # A spray-can tag: red paint, a blue plate below and a mint one above, thrown on in three frames.
+    "Spray Tag": _kit(
+        font={"family": "Permanent Marker", "style": "Regular", "size": 0.15, "caps": True, "color": "#ff3512",
+              "stroke": 0.0},
+        animation=_HIT_LINE, effects=_NO_SHADOW,
+        advanced={"plates": [{"color": "#8af5cf", "x": 0.03, "y": 0.032}, {"color": "#2f5fd0", "x": -0.034, "y": -0.038}],
+                  "tilt": 2.0, "wrap": 0.9}),
+    "Caption Box": _caption_box(0.085),
+    # Two worlds overlapping: red and cyan plates that tear off the letters, snap back and slip once more.
+    "Dimension Jolt": _kit(
+        font={"family": "Bangers", "style": "Regular", "size": 0.135, "caps": True, "color": "#ffffff", "stroke": 0.5,
+              "stroke_color": "#0b0612"},
+        animation={**PRESETS["jolt"][3], "preset": "jolt"}, effects=_NO_SHADOW,
+        advanced={"plates": [{"color": "#ff1f4b", "x": -0.055, "y": -0.024}, {"color": "#12e6ff", "x": 0.055, "y": 0.024}], "wrap": 0.9}),
+    # Wet brush lettering: near-white with magenta and cyan paint showing at the edges, words washing in.
+    "Neon Brush": _kit(
+        font={"family": "Knewave", "style": "Regular", "size": 0.15, "color": "#f8f0ff", "stroke": 0.0},
+        animation={**PRESETS["glowup"][3], "preset": "glowup", "speed": 1.8, "grow": 0.0, "line_fade": 0.2,
+                   "motion_blur": 0.0},
+        highlight={"mode": "keywords", "colors": ["#ff7be9", "#6be6ff", "#ff7be9"], "upcoming_opacity": 0.0,
+                   "pair_keywords": False},
+        effects=_NO_SHADOW,
+        advanced={"plates": [{"color": "#e010c4", "x": -0.026, "y": 0.026}, {"color": "#14a6d8", "x": 0.026, "y": -0.026}],
+                  "tilt": 2.0, "wrap": 0.9}),
+    # Words cut out of a zine and stuck down one by one.
+    "Punk Cutout": _kit(
+        font={"family": "Bowlby One", "style": "Regular", "size": 0.115, "caps": True, "color": "#160a18",
+              "stroke": 0.0, "tracking": 1.0},
+        animation={**PRESETS["slam"][3], "preset": "slam"},
+        highlight={"mode": "keywords", "colors": ["#fff13a", "#fff13a", "#fff13a"], "upcoming_opacity": 0.0,
+                   "pair_keywords": False},
+        effects=_NO_SHADOW,
+        advanced={"tilt": 3.0, "wrap": 0.9, "box": {"on": True, "color": "#e02bc6", "opacity": 1.0, "pad_x": -0.01, "pad_y": -0.12,
+                                       "round": 0.0, "per_word": True,
+                                       "plates": [{"color": "#120a12", "x": 0.03, "y": -0.035}]}}),
+    "Comic Hit · Long": _comic_hit(0.075, advanced={"wrap": 0.75, "tilt": 1.5},
+                                   format={"video": "long", "words": 4, "position": "bottom"}),
+    "Caption Box · Long": _caption_box(0.045, format={"video": "long", "words": 8, "position": "bottom"}),
+}
+BUILTIN_KITS.update(COMIC_KITS)
 
 
 def kit_format(look: dict | None) -> dict:

@@ -37,8 +37,12 @@ the script itself. They report back by raising `error("CAPFORGE_RESULT <nonce> <
 into `logs/ResolveDebug.txt`, where CapForge reads it.
 
 **Build fingerprint**: `resolve_link.lua_build()` is a hash of `capforge/lua/*.lua`. Connect reports it in
-every ping. If it differs from the running code, the badge says **Reconnect**. So after editing any `.lua`
-file, run Connect again in Resolve.
+every ping. If it differs from the code on disk, CapForge asks it to reload. So after editing any `.lua`
+file, a running Connect loads the new code by itself (`reload` in `bridge.lua`).
+
+**Fonts**: `capforge/fonts.py` ships the fonts of the built-in looks (`assets/fonts`, with their licences) and copies them to
+`DATA/fonts`. Resolve on Linux only reads `/usr/share/fonts`, so that folder is added to the `Fonts:` line of `Fusion.prefs`
+(read when Resolve starts) and a look's font is loaded into a running Resolve when captions are placed.
 
 ## Code map
 

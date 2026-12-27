@@ -37,6 +37,7 @@ dev = ["pytest>=8", "pyflakes>=3"]
 [project.scripts]
 capforge-transcribe = "capforge.cli:main"
 capforge-ass = "capforge.ass_export:main"
+capforge-render = "capforge.render:main"
 
 [project.gui-scripts]
 capforge = "capforge.app:main"
@@ -53,7 +54,7 @@ version = { attr = "capforge.__version__" }
 include = ["capforge*"]
 
 [tool.setuptools.package-data]
-capforge = ["lua/*.lua", "assets/*"]
+capforge = ["lua/*.lua", "assets/*", "assets/fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

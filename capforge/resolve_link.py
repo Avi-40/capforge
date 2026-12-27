@@ -14,11 +14,12 @@ import os
 import re
 import secrets
 import shutil
+import sys
 import threading
 import time
 from pathlib import Path
 
-from . import __version__, config
+from . import __version__, config, fonts
 
 
 LUA_DIR = Path(__file__).parent / "lua"
@@ -128,6 +129,10 @@ def install_scripts(step_scripts: bool = False) -> None:
             pass
     BRIDGE_DIR.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(TEMPLATE_BIN, BRIDGE_DIR / TEMPLATE_BIN.name)  # next to the mailbox, where Resolve can read
+    try:
+        fonts.set_up(SCRIPTS_DIR.parents[1])
+    except OSError:
+        pass  # Connect still loads a look's font when it places captions
     write_script("bridge", extra=bridge_extra())
     for action in STEP_ACTIONS:
         if step_scripts:
@@ -178,7 +183,11 @@ def lua_build() -> str:
 
 
 def bridge_extra() -> dict:
-    return {"bridge_dir": str(BRIDGE_DIR), "version": __version__, "build": lua_build()}
+    extra = {"bridge_dir": str(BRIDGE_DIR), "version": __version__, "build": lua_build(),
+             "script": str(SCRIPTS_DIR / SCRIPT_NAMES["bridge"])}
+    if not sys.platform.startswith("linux"):  # there Fusion's font path does it (fonts.set_up)
+        extra["fonts"] = [str(f) for f in sorted(fonts.folder().glob("*.[to]tf"))]
+    return extra
 
 
 def _files():
@@ -265,7 +274,31 @@ def bridge_state(timeout: float = 1.2) -> str | None:
         return "off"
     finally:
         _bridge_lock.release()
-    return "ok" if res.get("build") == lua_build() else "outdated"
+    if res.get("build") == lua_build():
+        return "ok"
+    return "ok" if _reload_bridge() else "outdated"
+
+
+_reload_tried: str | None = None
+
+
+def _reload_bridge() -> bool:
+    """Ask a Connect started before an update to load the new code by itself. One that's too old to know how answers
+    with an error; then it has to be run again by hand."""
+    global _reload_tried
+    build = lua_build()
+    if _reload_tried == build or not _bridge_lock.acquire(blocking=False):
+        return False
+    _reload_tried = build
+    try:
+        write_script("bridge", extra=bridge_extra())
+        if _bridge_call("reload", None, 3, lambda: False, None).get("action") != "reload":
+            return False
+        return _bridge_call("ping", None, 3, lambda: False, None).get("build") == build
+    except (LinkError, OSError):
+        return False
+    finally:
+        _bridge_lock.release()
 
 
 def bridge_alive(timeout: float = 1.2) -> bool | None:

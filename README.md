@@ -26,7 +26,8 @@ own track. Or export a subtitle file that viewers can turn on and off.
 - **Places animated captions** in Resolve, one editable Text+ title per caption, on a track called
   "CapForge Captions". Nothing else on your timeline moves.
 - **Looks for Shorts and for long videos**: word-by-word pop-ins with coloured key words for 9:16, and calm
-  subtitle styles for 16:9. Every look can be changed, saved and shared.
+  subtitle styles for 16:9, and comic-book lettering for both. Every look can be changed, saved and shared. The fonts
+  come with it.
 - **Exports subtitles**: a closed-caption `.srt` for YouTube's CC button, or the captions exactly as on screen.
 - **Works with free Resolve**, which doesn't allow normal scripting. It uses a small helper script that runs
   inside Resolve (see [how it works](docs/ARCHITECTURE.md)).
@@ -97,6 +98,8 @@ CapForge shows a **Get set up** card that ticks these off as you go:
 
 The [user guide](docs/USER_GUIDE.md) explains every button.
 
+<img src="docs/images/comic-looks.png" width="760" alt="The comic looks: Comic Hit, Spray Tag, Caption Box, Dimension Jolt, Neon Brush, Punk Cutout">
+
 ## Speech engines
 
 | Engine | Best for | Runs | Notes |
@@ -134,7 +137,7 @@ Burn captions in a CapForge look straight into a video, without Resolve (handy f
 ```sh
 capforge-transcribe short.mp4 --words 1 -o short_words.srt     # word timings
 capforge-ass short_words.srt --kit "Big Stakes" --size 1080x1920 -o short.ass
-ffmpeg -i short.mp4 -vf "ass=short.ass:fontsdir=$HOME/.local/share/fonts" -c:a copy short_captioned.mp4
+ffmpeg -i short.mp4 -vf "ass=short.ass:fontsdir=$HOME/.local/share/capforge/fonts" -c:a copy short_captioned.mp4
 
 capforge-transcribe short.mp4 --ass --kit "Big Stakes"         # or both steps in one go
 ```
@@ -147,6 +150,14 @@ capforge-transcribe short.mp4 --ass --kit "Big Stakes"         # or both steps i
 - Same rules as placing in Resolve: key words and their colours, ?/! lines, CAPS, glow and shadow, words easing
   in as they're said, the line fade. Fusion's glow and shadow are approximated, and entrances that move single
   letters (rise, bounce…) become a fade-in.
+
+For a look with hard entrances or colour offsets (the comic ones), use `capforge-render`. It draws every frame, so it's
+slower, but nothing is approximated:
+
+```sh
+capforge-render short_words.srt --kit "Comic Hit" --over short.mp4 -o short_captioned.mp4   # burned in
+capforge-render short_words.srt --kit "Comic Hit" --size 1080x1920 --fps 30 -o captions.mov  # see-through, for any editor
+```
 
 ## Help and feedback
 

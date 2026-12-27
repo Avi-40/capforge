@@ -95,9 +95,13 @@ result in Resolve.
 
 **Looks** shows every look with a preview:
 
-- **For Shorts**: Shorts Pop, Big Stakes, Clean Subtitle, Hype Glow.
-- **For long videos**: Big Stakes · Long, Long · Clean, Long · Boxed, Long · Spoken Word.
+- **For Shorts**: Shorts Pop, Big Stakes, Clean Subtitle, Hype Glow, and the comic looks: Comic Hit,
+  Spray Tag, Caption Box, Dimension Jolt, Neon Brush, Punk Cutout.
+- **For long videos**: Big Stakes · Long, Long · Clean, Long · Boxed, Long · Spoken Word,
+  Comic Hit · Long, Caption Box · Long.
 - **Mine**: looks you saved.
+
+The fonts these looks use come with CapForge. There is nothing to install.
 
 **Look ▾** (top right) saves the current settings as your own look, deletes one of yours, or imports and
 exports looks as files you can share.
@@ -107,10 +111,10 @@ you place or update, and kept if you save the look.
 
 | Tab | What's in it |
 |---|---|
-| **Text** | Font, weight, size, letter and line spacing, CAPS, colour, outline. **Word highlight**: light up the word being spoken, dim words not said yet, or colour key words (picked automatically or the ones you emphasized). **Nudge up/down**. |
+| **Text** | Font, weight, size, letter and line spacing, CAPS, colour, outline, **Colour offset** (two hard copies behind the letters, like a comic misprint). **Word highlight**: light up the word being spoken, dim words not said yet, or colour key words (picked automatically or the ones you emphasized), which can **flash** as they land. **Nudge up/down** and **Tilt**. |
 | **Motion** | Animation presets (Reveal, Motion, Light, Captions). How it animates: by letter, word or line; in, out or both; direction; timing; easing; line fade-out; slowly growing while on screen. |
 | **Effects** | Shadow, glow, shake, blur, stop-motion (low frame rate look). |
-| **Expert** | How captions are built in Fusion, left/right nudge, line wrap width, word timing, your own word entrance, a background box, fine-tuning, **Fusion overrides** (set any Fusion input by name), and the whole look as editable JSON. |
+| **Expert** | How captions are built in Fusion, left/right nudge, line wrap width, word timing, your own word entrance, a background box (with an optional hard shadow), fine-tuning, **Fusion overrides** (set any Fusion input by name), and the whole look as editable JSON. |
 
 **Copy the look of a caption in Resolve**: if you restyled one caption by hand in Fusion or the Inspector, put
 the playhead on it and press this. Its font, size, colours, outline, shadow and glow come back into CapForge.

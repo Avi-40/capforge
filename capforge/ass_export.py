@@ -21,12 +21,14 @@ from __future__ import annotations
 import argparse
 import math
 import re
+import struct
 import sys
 from pathlib import Path
 
-from . import config, store
+from . import config, fonts, store
 from .captions import Caption, Style, Word, caption_text, group_words, timed
-from .motion import DEFAULT_ADVANCED, DEFAULT_ANIMATION, DEFAULT_HIGHLIGHT, _in_time, normalize_look, word_colors
+from .motion import (DEFAULT_ADVANCED, DEFAULT_ANIMATION, DEFAULT_HIGHLIGHT, _in_time, clean_plates, normalize_look,
+                     word_colors)
 
 BOLD_STYLES = {"bold": True, "regular": False, "": False}
 
@@ -48,6 +50,7 @@ def _metrics(family: str, style: str, px: float):
             if _APP is None:  # from the terminal: no window, and the app type the CapForge window uses
                 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
                 _APP = QApplication([])
+            fonts.load_for_qt()
         f = QFont(family)
         f.setStyleName(style)
         f.setPixelSize(max(6, int(px)))
@@ -64,6 +67,21 @@ def _measure(text: str, family: str, style: str, px: float, tracking: float) -> 
                 "descent": 0.3 * px, "cap": 0.7 * px}
     return {"width": sum(fm.horizontalAdvance(c) * tracking for c in text), "height": fm.ascent() + fm.descent(),
             "ascent": fm.ascent(), "descent": fm.descent(), "cap": fm.capHeight()}
+
+
+def _win_line(family: str, style: str) -> tuple[float, float] | None:
+    """The font's (ascent, descent) in ems from the OS/2 "win" fields: the line height libass really sizes by."""
+    if _metrics(family, style, 100) is None:
+        return None
+    from PySide6.QtGui import QFont, QRawFont
+    f = QFont(family)
+    f.setStyleName(style)
+    raw = QRawFont.fromFont(f)
+    t = bytes(raw.fontTable("OS/2"))
+    if len(t) < 78 or not raw.unitsPerEm():
+        return None
+    up, down = struct.unpack(">HH", t[74:78])
+    return (up / raw.unitsPerEm(), down / raw.unitsPerEm()) if up + down else None
 
 
 # ---------------------------------------------------------------- ASS helpers
@@ -121,10 +139,21 @@ def to_ass(rows: list[tuple[float, float, Caption]], style: Style, look: dict, s
     px = W * float(font.get("size", 0.075)) * 1.3          # the same pixel size the app's preview uses
     tracking = float(font.get("tracking", 1.0))
     base_m = _measure("H", family, fstyle, px, 1.0)
+    plates, drop = clean_plates(adv.get("plates")), clean_plates((adv.get("box") or {}).get("plates"))
+    tilt = float(adv.get("tilt", 0.0) or 0.0)
+    comic = bool(plates or drop or tilt)
+    if comic:  # the comic looks are sized for what Resolve really draws (a line is 0.8 x Size high)
+        px *= 0.8 * W * float(font.get("size", 0.075)) / base_m["height"]
+        base_m = _measure("H", family, fstyle, px, 1.0)
+    unit = base_m["height"] / 0.8  # what plate offsets are fractions of
     fontsize = base_m["height"]                              # libass sizes a font by its line height
     spacing = (tracking - 1.0) * 0.6 * px
     stroke = float(font.get("stroke", 0.0))
     bord = stroke * 0.25 * px
+    win = _win_line(family, fstyle) if comic else None
+    if comic:
+        fontsize = sum(win) * px if win else fontsize
+        bord = stroke * 0.05 * unit
     caps_on = bool(font.get("caps"))
     base_col = font.get("color", "#ffffff")
     cx = W / 2 + float(adv.get("x_offset", 0.0)) * W
@@ -151,14 +180,16 @@ def to_ass(rows: list[tuple[float, float, Caption]], style: Style, look: dict, s
         d = (1 + 10 * float(sh.get("distance", 0.2))) * W / 360
         under.append({"op": min(1.0, float(sh["strength"])), "bord": max(bord, 0.04 * px),
                       "blur": (1.5 + 6 * float(sh.get("blur", 0.5))) * W / 360, "dx": math.cos(ang) * d,
-                      "dy": math.sin(ang) * d, "black": True})
+                      "dy": math.sin(ang) * d, "color": "#000000"})
     gl = fx.get("glow", {}) if fx_on else {}
     if float(gl.get("strength", 0)) > 0:
         g, rad = float(gl["strength"]), 0.5 + float(gl.get("radius", 0.5))
         under.append({"op": min(1.0, 0.8 * g), "bord": 0.06 * px * rad, "blur": 10 * rad * W / 360,
-                      "dx": 0, "dy": 0, "black": False})
+                      "dx": 0, "dy": 0})
         under.append({"op": min(1.0, 1.2 * g), "bord": 0.02 * px * rad, "blur": 4 * rad * W / 360,
-                      "dx": 0, "dy": 0, "black": False})
+                      "dx": 0, "dy": 0})
+    under += [{"op": 1.0, "bord": 0.0, "blur": 0.0, "dx": p["x"] * unit, "dy": -p["y"] * unit, "color": p["color"]}
+              for p in plates]
     box = adv.get("box") or {}
     boxed = bool(box.get("on"))
 
@@ -221,10 +252,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 scale = limit / width
         m = _measure(joined, family, fstyle, px * scale, tracking)
         # the app centres the capitals on cy; libass \an5 centres the line box
-        y = cy + m["cap"] / 2 + (m["descent"] - m["ascent"]) / 2
+        up, down = [v * px * scale for v in win] if win else (m["ascent"], m["descent"])
+        y = cy + m["cap"] / 2 + (down - up) / 2
 
         fsc = 100 * scale
         line_tags = f"\\an5\\pos({cx:.1f},{y:.1f})\\fscx{fsc:.1f}\\fscy{fsc:.1f}"
+        if tilt:
+            line_tags += f"\\frz{-tilt if i % 2 else tilt:.1f}"
         if grow:
             line_tags += f"\\t(0,{int(dur_ms)},\\fscx{fsc * (1 + grow):.1f}\\fscy{fsc * (1 + grow):.1f})"
         fade_in = 0 if (by in ("word", "character", "static") or dim) else int(in_ms)
@@ -259,15 +293,22 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         for li, u in enumerate(under if not boxed else []):
             lt = line_tags.replace(f"\\pos({cx:.1f},{y:.1f})", f"\\pos({cx + u['dx']:.1f},{y + u['dy']:.1f})")
-            black = ass_color("#000000")
-            txt = body(u["op"], (lambda col: black) if u["black"] else ass_color,
-                       (lambda col: black) if u["black"] else ass_color)
+            paint = (lambda col, c=ass_color(u["color"]): c) if u.get("color") else ass_color
+            txt = body(u["op"], paint, paint)
             events.append(f"Dialogue: {li},{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,"
                           f"{{{lt}\\bord{u['bord']:.1f}\\blur{u['blur']:.1f}\\shad0}}{txt}")
         top = len(under)
         if boxed:
             bcol, bop = ass_color(box.get("color", "#000000")), float(box.get("opacity", 0.6))
-            pad = float(box.get("pad_x", 0.3)) * 0.3 * px
+            pad = max(0.02, float(box.get("pad_x", 0.3)) * 0.43) * px  # libass draws no box at 0
+            for p in drop[:1]:  # the box's hard shadow: the same line in one colour, a layer below
+                dcol = ass_color(p["color"])
+                at = line_tags.replace(f"\\pos({cx:.1f},{y:.1f})",
+                                       f"\\pos({cx + p['x'] * unit:.1f},{y - p['y'] * unit:.1f})")
+                txt = body(1.0, lambda col: dcol, lambda col: dcol)
+                events.append(f"Dialogue: {top},{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,"
+                              f"{{{at}\\bord{pad:.1f}\\shad0}}{txt}")
+                top += 1
             txt = body(1.0, ass_color, lambda col: bcol)
             events.append(f"Dialogue: {top},{ass_time(s)},{ass_time(e)},Cap,,0,0,0,,"
                           f"{{{line_tags}\\bord{pad:.1f}\\3a{ass_alpha(bop)}\\shad0}}{txt}")
@@ -365,6 +406,8 @@ def main(argv=None) -> int:
     out.write_text(to_ass(rows, style, look, parse_size(a.size), position, a.fps, a.nudge,
                                  entrance=not a.static), encoding="utf-8")
     print(f"Done: {out}  ({len(rows)} captions, look {name!r}, {a.size}, {position})")
+    if look["animation"].get("preset") in ("slam", "jolt"):
+        print("This look's hard entrance and colour flash need capforge-render; here it fades in.")
     return 0
 
 

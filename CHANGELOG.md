@@ -10,11 +10,24 @@
   the `.srt`.
 - **No more dragging Text+ into the Media Pool**: CapForge adds its own caption title to the project the first time
   you place captions.
+- **Comic looks**: Comic Hit, Spray Tag, Caption Box, Dimension Jolt, Neon Brush, Punk Cutout, plus Comic Hit · Long
+  and Caption Box · Long. Hard colour offsets instead of blur, words that slam in over three frames.
+- **New look settings**: *Colour offset*, *Tilt* and *Flash as they land* on the Text tab, *Hard shadow* for the box on
+  the Expert tab, and two animations, *Comic Slam* and *Dimension Jolt*.
+- **`capforge-render`**: captions in any look as a see-through video, or burned into a video, with no Resolve. Unlike
+  `capforge-ass` it keeps every entrance, flash and colour offset.
+- **Fonts just work**: CapForge brings every font its looks use, and sets them up in the app and in Resolve. Fonts you
+  installed only for yourself work too. Before, captions in a font Resolve couldn't see came out invisible.
+- **Connect updates itself**: after a CapForge update there's no need to run *CapForge 0 - Connect* again.
 - **A new app icon**: a caption being forged on an anvil.
 
 ### Fixed
 
 - **Caption lengths** are right when the Text+ in the Media Pool has another frame rate than the timeline.
+- **Spoken-word colours in Resolve** jump from word to word, as in the preview, instead of slowly blending.
+- **The preview shows the real size**: text, outline, letter spacing and box now match what Resolve draws (measured
+  there). Text used to look up to twice as big in the preview. Captions already in Resolve don't change.
+- **Box padding works in Resolve**: the sliders did almost nothing there. *Long · Boxed* looks the same as before.
 - **`capforge-ass` with spoken-word looks**: the word being said lights up in the look's colour again, and the
   shadow stays black instead of turning white.
 - **Hinglish Local Max / Local on long files**: some stretches of a 5+ minute file came back with a run of words

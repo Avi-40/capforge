@@ -355,7 +355,13 @@ local f = assert(io.open(arg[1], "r"))
 local src = f:read("*a"); f:close()
 local fn = assert(loadstring(src, "=CapForge test.lua"))
 -- Fusion's file object (the only file access free Resolve's sandbox leaves): ReadLine keeps the line break
-local FU = {}
+-- like Resolve: it knows only the system fonts until AddFont is given a file
+local FONTS = {Montserrat = {Black = "/f/m.ttf"}, Bangers = {Regular = "/f/b.ttf"},
+               Inter = {Bold = "/f/i.ttf"}}
+local FU = {FontManager = {
+  GetFontList = function() return FONTS end,
+  AddFont = function(_, file) FONTS[file:match("([^/]+)%-") or "?"] = {[file:match("%-(.-)%.") or "?"] = file}; return true end,
+}}
 function FU:OpenFile(path, mode)
   local h = io.open(path, mode == 2 and "w" or "r")
   if not h then return nil end
@@ -369,7 +375,7 @@ local env = {resolve = R, fusion = FU, fu = FU, bmd = {wait = wait, fileexists =
              print = print, pairs = pairs, ipairs = ipairs, type = type, tostring = tostring, tonumber = tonumber,
              error = error, pcall = pcall, math = math, string = string, table = table, next = next,
              select = select, unpack = unpack, setmetatable = setmetatable, getmetatable = getmetatable,
-             loadstring = loadstring, os = {getenv = os.getenv, time = os.time, date = os.date}}
+             loadstring = loadstring, setfenv = setfenv, getfenv = getfenv, os = {getenv = os.getenv, time = os.time, date = os.date}}
 setfenv(fn, env)
 local ok, err = pcall(fn)
 print("RESULT", ok, err)
