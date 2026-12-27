@@ -19,11 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----------------------------------------------------------------------------
-Third-party technique credit
-
-The way CapForge times words inside a single Fusion Text+ (a Follower modifier
-with manual per-character delays, and Character Level Styling for word
-colours) follows the approach used by AutoSubs (https://github.com/tmoroney/auto-subs),
-which is also MIT-licensed: Copyright (c) Tom Moroney.

@@ -181,7 +181,8 @@ for how CapForge talks to Resolve.
 
 CapForge is free and open source under the [MIT licence](LICENSE).
 
-- The single-Text+ word timing technique follows [AutoSubs](https://github.com/tmoroney/auto-subs) (MIT).
+- The way words are timed inside a single Text+ is inspired by [AutoSubs](https://github.com/tmoroney/auto-subs)
+  by Tom Moroney, which is MIT-licensed too.
 - Speech models: [OpenAI Whisper](https://github.com/openai/whisper),
   [faster-whisper](https://github.com/SYSTRAN/faster-whisper), the Hindi2Hinglish fine-tunes
   ([Apex](https://huggingface.co/abhayhadez/anchor-hinglish-apex-ct2),
